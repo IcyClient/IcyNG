@@ -27,7 +27,6 @@ jobs:
           find . -mindepth 1 -maxdepth 1 ! -name '.git' ! -name "$ZIP" -exec rm -rf {} +
           cp -a "$SRC"/. .
           rm -f "$ZIP" .github/workflows/extract-source.yml
-          find . -path ./.git -prune -o \( -name '*.jks' -o -name '*.keystore' -o -name 'key.properties' -o -name 'local.properties' -o -name '.env' -o -name '.env.*' -o -name '*.p12' -o -name '*.pfx' \) -type f -print -delete
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
