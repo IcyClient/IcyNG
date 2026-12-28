@@ -1,0 +1,40 @@
+name: Extract IcyNG v2.62 source
+on:
+  push:
+    paths:
+      - '.github/workflows/extract-v262.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Extract source zip to repo root
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="IcyNG-v2.62-source.zip"
+          test -f "$ZIP"
+          rm -rf /tmp/icyng-extract
+          mkdir -p /tmp/icyng-extract
+          unzip -q "$ZIP" -d /tmp/icyng-extract
+          SRC=/tmp/icyng-extract
+          mapfile -t ENTRIES < <(find "$SRC" -mindepth 1 -maxdepth 1 ! -name '__MACOSX' -print)
+          if [ "${#ENTRIES[@]}" -eq 1 ] && [ -d "${ENTRIES[0]}" ]; then SRC="${ENTRIES[0]}"; fi
+          echo "Extracting from: $SRC"
+          find "$SRC" -maxdepth 2 -print | sort | head -n 100
+          rsync -a --delete --exclude='.git/' --exclude="$ZIP" --exclude='.github/workflows/extract-v262.yml' "$SRC"/ ./
+          rm -f "$ZIP" .github/workflows/extract-v262.yml
+          find . -path ./.git -prune -o -type f \( -iname '*.jks' -o -iname '*.keystore' -o -iname '*.keystore.*' -o -iname '*keystore*' -o -iname '*.jceks' -o -iname '*.p12' -o -iname '*.pfx' -o -iname '*.pem' -o -iname '*.key' -o -iname '*.p8' -o -iname '*.ppk' -o -iname 'keystore.properties' -o -iname 'signing.properties' -o -iname 'local.properties' -o -iname '.env' -o -iname '.env.*' -o -iname 'secrets.*' -o -iname '*secret*.properties' -o -iname '*secret*.json' -o -iname '*secret*.txt' -o -iname '*password*.txt' -o -iname '*password*.properties' -o -iname '*password*.json' -o -iname 'credentials.json' -o -iname 'credentials.properties' -o -iname 'id_rsa*' -o -iname 'id_ed25519*' \) -print -delete
+          rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "No changes to commit"; exit 0; fi
+          git status --short
+          git commit -m "Extract IcyNG v2.62 source to repo root"
+          git push origin HEAD:main
