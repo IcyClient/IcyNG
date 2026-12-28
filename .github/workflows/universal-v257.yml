@@ -1,0 +1,42 @@
+name: Assemble v2.57 universal APK
+on:
+  push:
+    paths: ['.github/workflows/universal-v257.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: universal-v257
+  cancel-in-progress: false
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Concatenate parts and upload universal APK
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/universal && cd /tmp/universal
+          gh release download v2.57 --repo "$GITHUB_REPOSITORY" --pattern 'universal.part-*' --pattern 'IcyNG-v2.57-universal.apk.sig' --pattern 'IcyNG-public-key.asc'
+          ls -lh
+          cat universal.part-aa universal.part-ab universal.part-ac universal.part-ad universal.part-ae > IcyNG-v2.57-universal.apk
+          ls -lh IcyNG-v2.57-universal.apk
+          sha256sum IcyNG-v2.57-universal.apk
+          unzip -tq IcyNG-v2.57-universal.apk | tail -5
+          gpg --batch --import IcyNG-public-key.asc
+          gpg --batch --verify IcyNG-v2.57-universal.apk.sig IcyNG-v2.57-universal.apk
+          gh release upload v2.57 IcyNG-v2.57-universal.apk --repo "$GITHUB_REPOSITORY" --clobber
+          for p in universal.part-aa universal.part-ab universal.part-ac universal.part-ad universal.part-ae; do gh release delete-asset v2.57 "$p" --repo "$GITHUB_REPOSITORY" --yes; done
+          gh release view v2.57 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
+      - name: Remove temporary workflow
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -f .github/workflows/universal-v257.yml
+          git commit -m "Remove temporary v2.57 universal workflow"
+          git push origin HEAD:main
