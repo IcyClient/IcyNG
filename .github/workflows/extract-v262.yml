@@ -27,9 +27,10 @@ jobs:
           if [ "${#ENTRIES[@]}" -eq 1 ] && [ -d "${ENTRIES[0]}" ]; then SRC="${ENTRIES[0]}"; fi
           echo "Extracting from: $SRC"
           find "$SRC" -maxdepth 2 -print | sort | head -n 100
-          rsync -a --delete --exclude='.git/' --exclude="$ZIP" --exclude='.github/workflows/extract-v262.yml' "$SRC"/ ./
-          rm -f "$ZIP" .github/workflows/extract-v262.yml
-          find . -path ./.git -prune -o -type f \( -iname '*.jks' -o -iname '*.keystore' -o -iname '*.keystore.*' -o -iname '*keystore*' -o -iname '*.jceks' -o -iname '*.p12' -o -iname '*.pfx' -o -iname '*.pem' -o -iname '*.key' -o -iname '*.p8' -o -iname '*.ppk' -o -iname 'keystore.properties' -o -iname 'signing.properties' -o -iname 'local.properties' -o -iname '.env' -o -iname '.env.*' -o -iname 'secrets.*' -o -iname '*secret*.properties' -o -iname '*secret*.json' -o -iname '*secret*.txt' -o -iname '*password*.txt' -o -iname '*password*.properties' -o -iname '*password*.json' -o -iname 'credentials.json' -o -iname 'credentials.properties' -o -iname 'id_rsa*' -o -iname 'id_ed25519*' \) -print -delete
+          rm -f "$ZIP"
+          rsync -a --delete --exclude='.git/' "$SRC"/ ./
+          rm -f .github/workflows/extract-v262.yml
+          find . ! -path './.git/*' -type f \( -iname '*.jks' -o -iname '*.keystore' -o -iname '*.keystore.*' -o -iname '*keystore*' -o -iname '*.jceks' -o -iname '*.p12' -o -iname '*.pfx' -o -iname '*.pem' -o -iname '*.key' -o -iname '*.p8' -o -iname '*.ppk' -o -iname 'keystore.properties' -o -iname 'signing.properties' -o -iname 'local.properties' -o -iname '.env' -o -iname '.env.*' -o -iname 'secrets.*' -o -iname '*secret*.properties' -o -iname '*secret*.json' -o -iname '*secret*.txt' -o -iname '*password*.txt' -o -iname '*password*.properties' -o -iname '*password*.json' -o -iname 'credentials.json' -o -iname 'credentials.properties' -o -iname 'id_rsa*' -o -iname 'id_ed25519*' \) -print -delete
           rmdir .github/workflows .github 2>/dev/null || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
