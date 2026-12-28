@@ -1,0 +1,46 @@
+name: Assemble IcyNG v2.62 universal APK
+on:
+  push:
+    paths:
+      - '.github/workflows/assemble-universal-v262.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Assemble and upload universal APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/parts
+          cd /tmp/parts
+          gh release download v2.62 --repo "$REPO" --pattern 'universal.part-*'
+          ls -l universal.part-*
+          for p in aa ab ac ad ae; do test -f "universal.part-$p"; done
+          cat universal.part-aa universal.part-ab universal.part-ac universal.part-ad universal.part-ae > IcyNG-v2.62-universal.apk
+          ls -l IcyNG-v2.62-universal.apk
+          sha256sum IcyNG-v2.62-universal.apk
+          EXPECTED=212018730
+          ACTUAL=$(stat -c%s IcyNG-v2.62-universal.apk)
+          echo "Size: $ACTUAL (expected $EXPECTED)"
+          test "$ACTUAL" = "$EXPECTED"
+          unzip -tq IcyNG-v2.62-universal.apk | tail -n 3
+          gh release upload v2.62 IcyNG-v2.62-universal.apk --repo "$REPO" --clobber
+          gh release view v2.62 --repo "$REPO" --json assets --jq '.assets[] | "\(.name) \(.size)"' | sort
+          for p in aa ab ac ad ae; do gh release delete-asset v2.62 "universal.part-$p" --repo "$REPO" --yes; done
+          echo "Assets after cleanup:"
+          gh release view v2.62 --repo "$REPO" --json assets --jq '.assets[] | "\(.name) \(.size)"' | sort
+          cd "$GITHUB_WORKSPACE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -f .github/workflows/assemble-universal-v262.yml
+          git commit -m "Remove temporary universal assembly workflow"
+          git push origin HEAD:main
