@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ali.icyng">
+    <!-- Minimal permission set (audited v2.13, each one required):
+         INTERNET: proxy/VPN traffic to user-configured servers.
+         ACCESS_NETWORK_STATE: default-network callback so the VPN
+           reacts to Wi-Fi/data switches instead of flapping.
+         FOREGROUND_SERVICE + _SPECIAL_USE: the VPN tunnel service
+           (subtype declared on the service below).
+         POST_NOTIFICATIONS: the persistent VPN status notification.
+         CAMERA (below): QR import only, runtime-requested on tap.
+         Nothing else: no location/contacts/SMS/mic/storage/install. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- QR import only; requested at runtime when the user taps
+         Import from QR code, never at startup. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Connect-after-boot setting only; receiver checks the toggle. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Per-app picker visibility: launcher apps only, no
+         QUERY_ALL_PACKAGES permission. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:extractNativeLibs="true"
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:debuggable="false"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
+        <!-- Launcher icon variants: exactly one alias enabled at a
+             time, switched from Settings (real launcher icon change). -->
+        <activity-alias android:name=".IconClassic"
+            android:targetActivity=".MainActivity" android:exported="true"
+            android:enabled="true" android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher_classic"
+            android:roundIcon="@mipmap/ic_launcher_classic">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconTeal"
+            android:targetActivity=".MainActivity" android:exported="true"
+            android:enabled="false" android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher_teal"
+            android:roundIcon="@mipmap/ic_launcher_teal">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconMono"
+            android:targetActivity=".MainActivity" android:exported="true"
+            android:enabled="false" android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher_mono"
+            android:roundIcon="@mipmap/ic_launcher_mono">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconAmber"
+            android:targetActivity=".MainActivity" android:exported="true"
+            android:enabled="false" android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher_amber"
+            android:roundIcon="@mipmap/ic_launcher_amber">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity android:name=".QrScanActivity" android:exported="false"
+            android:screenOrientation="portrait" />
+        <receiver android:name=".IcyWidgetProvider" android:exported="true"
+            android:label="@string/widget_name_medium">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/widget_icyng_info" />
+        </receiver>
+        <receiver android:name=".IcyWidgetProvider$Small" android:exported="true"
+            android:label="@string/widget_name_small">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/widget_icyng_small_info" />
+        </receiver>
+        <receiver android:name=".IcyWidgetProvider$Large" android:exported="true"
+            android:label="@string/widget_name_large">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/widget_icyng_large_info" />
+        </receiver>
+        <receiver android:name=".IcyWidgetProvider$XLarge" android:exported="true"
+            android:label="@string/widget_name_xlarge">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/widget_icyng_xlarge_info" />
+        </receiver>
+        <!-- Widget toggle action: not exported, so other apps
+             cannot toggle the VPN by broadcasting this action. -->
+        <receiver android:name=".IcyWidgetActionReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="com.ali.icyng.TOGGLE" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".IcyVpnService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="VPN tunnel for user-configured proxy servers" />
+        </service>
+        <service android:name=".IcyTileService"
+            android:exported="true"
+            android:label="@string/tile_label"
+            android:icon="@drawable/ic_stat_orbit"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+        <receiver android:name="com.ali.icyng.SubscriptionFetcher$SubAlarmReceiver"
+            android:exported="false" />
+        <receiver android:name="com.ali.icyng.FreeConfigFetcher$FreeAlarmReceiver"
+            android:exported="false" />
+            <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <provider android:name=".ShareProvider"
+            android:authorities="com.ali.icyng.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

@@ -1,0 +1,305 @@
+package com.ali.icyng;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/**
+ * Simple geo data update (geoip/geosite pair): download with SHA-256
+ * verification against the publisher checksum, atomic replace, and
+ * rollback to the bundled copy. This is the only in-place data update;
+ * native cores update with the app itself.
+ */
+public final class GeoUpdate {
+    private GeoUpdate() {}
+
+    // ------------------------------------------------------------ geo data
+
+    public static final String GEOIP_URL =
+            "https://github.com/v2fly/geoip/releases/latest/download/geoip.dat";
+    public static final String GEOIP_SHA_URL = GEOIP_URL + ".sha256sum";
+    public static final String GEOSITE_URL =
+            "https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat";
+    public static final String GEOSITE_SHA_URL = GEOSITE_URL + ".sha256sum";
+
+    /** Geo file sources (PattNG list). Default: Iran rules. */
+    public static class Source {
+        public final String id, label, base;
+        Source(String id, String label, String base) {
+            this.id = id; this.label = label; this.base = base;
+        }
+        public String url(String file) { return base + file; }
+    }
+    public static final Source[] SOURCES = {
+        new Source("iran", "FDeghy/Iran-v2ray-rules",
+            "https://github.com/FDeghy/Iran-v2ray-rules/releases/latest/download/"),
+        new Source("loyalsoldier", "Loyalsoldier/v2ray-rules-dat",
+            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/"),
+        new Source("russia", "runetfreedom/russia-v2ray-rules-dat",
+            "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/"),
+    };
+    public static final String[] GEO_FILES = {
+        "geosite.dat", "geoip.dat", "geoip-only-cn-private.dat",
+        "psiphon_servers.dat"};
+    public static Source sourceById(String id) {
+        for (Source src : SOURCES) if (src.id.equals(id)) return src;
+        return SOURCES[0];
+    }
+
+    /** Download geoip+geosite (+cn-private when published) from the
+     *  chosen source over HTTPS, verify published SHA-256 when the
+     *  source provides one, install atomically. Returns files done. */
+    public static int updateFromSource(File dir, Source src,
+                                       Updater.Progress progress)
+            throws Exception {
+        // Stage + verify EVERY file before installing any: a later
+        // checksum failure must not leave a half-updated set, and a
+        // failed verification is an error, never silent success.
+        String[] names = {"geoip.dat", "geosite.dat",
+                "geoip-only-cn-private.dat"};
+        java.util.List<String> staged = new java.util.ArrayList<>();
+        java.util.Map<String, String> shas = new java.util.HashMap<>();
+        try {
+            for (String name : names) {
+                File dl = new File(dir, name + ".download");
+                Updater.Asset a = new Updater.Asset();
+                a.name = name; a.url = src.url(name);
+                try {
+                    Updater.download(a, dl, progress, 64L * 1024 * 1024);
+                } catch (Exception e) {
+                    if (name.equals("geoip-only-cn-private.dat")) continue;
+                    throw e;
+                }
+                if (dl.length() < 10240) {
+                    if (name.equals("geoip-only-cn-private.dat")) continue;
+                    throw new Exception("geo file too small: " + name);
+                }
+                String sha = publishedSha(src.url(name) + ".sha256sum", name);
+                if (!Updater.verifySha256(dl, sha)) {
+                    throw new Exception("geo checksum mismatch: " + name);
+                }
+                staged.add(name);
+                shas.put(name, sha);
+            }
+            int done = 0;
+            for (String name : staged) {
+                File dl = new File(dir, name + ".download");
+                if (!installGeo(dir, name, dl, shas.get(name))) {
+                    throw new Exception("geo install failed: " + name);
+                }
+                done++;
+            }
+            return done;
+        } finally {
+            for (String name : names) {
+                new File(dir, name + ".download").delete();
+            }
+        }
+    }
+
+    static String markerName(String name) { return name + ".updated"; }
+    static String backupName(String name) { return name + ".bundled.bak"; }
+
+    /**
+     * Atomically install a verified geo file: verify hash, back up the
+     * current (bundled) copy once, rename tmp over target, write marker
+     * so asset extraction never overwrites the update.
+     */
+    public static boolean installGeo(File dir, String name, File downloaded,
+                                     String expectedSha256) throws Exception {
+        if (!Updater.verifySha256(downloaded, expectedSha256)) return false;
+        File target = new File(dir, name);
+        File backup = new File(dir, backupName(name));
+        if (target.exists() && !backup.exists()) {
+            copy(target, backup);
+        }
+        File tmp = new File(dir, name + ".tmp");
+        copy(downloaded, tmp);
+        if (!tmp.renameTo(target)) {
+            copy(tmp, target);
+            tmp.delete();
+        }
+        try (FileOutputStream out = new FileOutputStream(new File(dir, markerName(name)))) {
+            out.write(expectedSha256.getBytes("UTF-8"));
+        }
+        return true;
+    }
+
+    /** Roll back to the bundled geo copy; false when no backup exists. */
+    public static boolean rollbackGeo(File dir, String name) throws Exception {
+        File backup = new File(dir, backupName(name));
+        if (!backup.exists()) return false;
+        File target = new File(dir, name);
+        File tmp = new File(dir, name + ".tmp");
+        copy(backup, tmp);
+        if (!tmp.renameTo(target)) {
+            copy(tmp, target);
+            tmp.delete();
+        }
+        new File(dir, markerName(name)).delete();
+        return true;
+    }
+
+    /**
+     * Install geoip+geosite as a transactional pair: BOTH hashes are
+     * verified before anything changes; if the second install fails the
+     * first file is restored from its pre-update snapshot, so the pair
+     * is never left half-updated (UPDATE-SPEC class D).
+     */
+    public static boolean installGeoPair(File dir, File geoipDl, String geoipSha,
+                                         File geositeDl, String geositeSha)
+            throws Exception {
+        if (!Updater.verifySha256(geoipDl, geoipSha)
+                || !Updater.verifySha256(geositeDl, geositeSha)) return false;
+        File snapshot = new File(dir, "geoip.dat.pairbak");
+        File geoipTarget = new File(dir, "geoip.dat");
+        boolean hadGeoip = geoipTarget.exists();
+        if (hadGeoip) copy(geoipTarget, snapshot);
+        String oldMarker = readMarker(dir, "geoip.dat");
+        try {
+            if (!installGeo(dir, "geoip.dat", geoipDl, geoipSha)) return false;
+            if (!installGeo(dir, "geosite.dat", geositeDl, geositeSha)) {
+                restorePairFile(dir, "geoip.dat", snapshot, hadGeoip, oldMarker);
+                return false;
+            }
+            return true;
+        } catch (Exception e) {
+            restorePairFile(dir, "geoip.dat", snapshot, hadGeoip, oldMarker);
+            throw e;
+        } finally {
+            snapshot.delete();
+        }
+    }
+
+    private static String readMarker(File dir, String name) {
+        File m = new File(dir, markerName(name));
+        if (!m.exists()) return null;
+        try {
+            byte[] buf = new byte[(int) Math.min(m.length(), 256)];
+            try (InputStream in = new FileInputStream(m)) {
+                int n = in.read(buf);
+                return n > 0 ? new String(buf, 0, n, "UTF-8") : "";
+            }
+        } catch (Exception e) { return null; }
+    }
+
+    private static void restorePairFile(File dir, String name, File snapshot,
+                                        boolean hadTarget, String oldMarker)
+            throws Exception {
+        File target = new File(dir, name);
+        if (hadTarget && snapshot.exists()) {
+            File tmp = new File(dir, name + ".tmp");
+            copy(snapshot, tmp);
+            if (!tmp.renameTo(target)) { copy(tmp, target); tmp.delete(); }
+        } else if (!hadTarget) {
+            target.delete();
+        }
+        File marker = new File(dir, markerName(name));
+        if (oldMarker == null) marker.delete();
+        else try (FileOutputStream out = new FileOutputStream(marker)) {
+            out.write(oldMarker.getBytes("UTF-8"));
+        }
+    }
+
+    /** Roll back BOTH geo files; true when at least one was restored. */
+    public static boolean rollbackGeoPair(File dir) throws Exception {
+        boolean a = rollbackGeo(dir, "geoip.dat");
+        boolean b = rollbackGeo(dir, "geosite.dat");
+        return a || b;
+    }
+
+    /** Short status: "updated <hash8>" per file, or "" when bundled. */
+    public static String geoMarkerShort(File dir, String name) {
+        String m = readMarker(dir, name);
+        if (m == null || m.isEmpty()) return "";
+        return m.length() > 8 ? m.substring(0, 8) : m;
+    }
+
+    /**
+     * Download BOTH geo files to staging, verify BOTH published hashes,
+     * then install as a transactional pair. Nothing is installed when
+     * either download/hash fails.
+     */
+    public static boolean updateGeoPair(File dir, Updater.Progress progress)
+            throws Exception {
+        String geoipSha = publishedSha(GEOIP_SHA_URL, "geoip.dat");
+        String geositeSha = publishedSha(GEOSITE_SHA_URL, "geosite.dat");
+        File geoipDl = new File(dir, "geoip.dat.download");
+        File geositeDl = new File(dir, "geosite.dat.download");
+        try {
+            Updater.Asset a1 = new Updater.Asset();
+            a1.name = "geoip.dat"; a1.url = GEOIP_URL;
+            Updater.download(a1, geoipDl, progress);
+            Updater.Asset a2 = new Updater.Asset();
+            a2.name = "geosite.dat"; a2.url = GEOSITE_URL;
+            Updater.download(a2, geositeDl, progress);
+            return installGeoPair(dir, geoipDl, geoipSha, geositeDl, geositeSha);
+        } finally {
+            geoipDl.delete();
+            geositeDl.delete();
+        }
+    }
+
+    static String publishedSha(String shaUrl, String name) throws Exception {
+        String sums = fetchText(shaUrl, 15000);
+        for (String line : sums.split("\\n")) {
+            String[] parts = line.trim().split("\\s+");
+            if (parts.length >= 2 && parts[0].matches("[0-9a-fA-F]{64}")
+                    && parts[parts.length - 1].replace("*", "")
+                            .endsWith(name)) {
+                return parts[0];
+            }
+            if (parts.length == 1 && parts[0].matches("[0-9a-fA-F]{64}")) {
+                return parts[0]; // single-file .sha256sum
+            }
+        }
+        throw new Exception("no SHA-256 published for " + name);
+    }
+
+    public static boolean isGeoUpdated(File dir, String name) {
+        return new File(dir, markerName(name)).exists();
+    }
+
+    static void copy(File from, File to) throws Exception {
+        try (InputStream in = new FileInputStream(from);
+             FileOutputStream out = new FileOutputStream(to)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+        }
+    }
+
+    /** Download a geo file + its .sha256sum and install verified. */
+    public static boolean updateGeo(File dir, String name, String url,
+                                    String shaUrl, Updater.Progress progress)
+            throws Exception {
+        String expected = publishedSha(shaUrl, name);
+        Updater.Asset asset = new Updater.Asset();
+        asset.name = name;
+        asset.url = url;
+        File downloaded = new File(dir, name + ".download");
+        try {
+            Updater.download(asset, downloaded, progress);
+            return installGeo(dir, name, downloaded, expected);
+        } finally {
+            downloaded.delete();
+        }
+    }
+
+    static String fetchText(String url, int timeoutMs) throws Exception {
+        HttpURLConnection c = Updater.openGithub(url);
+        try (InputStream in = c.getInputStream()) {
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            byte[] chunk = new byte[4096];
+            int n;
+            while ((n = in.read(chunk)) >= 0) {
+                buf.write(chunk, 0, n);
+                if (buf.size() > 65536) throw new Exception("checksum too large");
+            }
+            return buf.toString("UTF-8");
+        }
+    }
+}

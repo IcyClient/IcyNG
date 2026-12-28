@@ -1,0 +1,38 @@
+IcyNG
+Copyright (C) 2026 Ali and IcyNG contributors
+
+IcyNG's own code is free software licensed under the GNU General Public
+License, version 3 (GPL-3.0). See the LICENSE file for the full text.
+
+Third-party components bundled or used as libraries keep their own
+licenses and copyrights; they are NOT relicensed under GPL-3.0:
+
+- Xray-core (XTLS) — Mozilla Public License 2.0 (MPL-2.0)
+  https://github.com/XTLS/Xray-core
+- AndroidLibXrayLite (patterniha fork of 2dust) v26.12.27 — GNU Lesser
+  General Public License v3 (LGPL-3.0), used unmodified as a replaceable
+  library
+  https://github.com/patterniha/AndroidLibXrayLite
+- Aether v2.5.0 (CluvexStudio) — GNU Affero General Public License v3
+  (AGPL-3.0), bundled unmodified as a child process
+  https://github.com/CluvexStudio/Aether
+- Psiphon tunnel core — GPL-3.0, bundled unmodified as shipped inside
+  the Aether tarball
+  https://github.com/Psiphon-Labs/psiphon-tunnel-core
+- sing-box v1.14.11 (SagerNet) — GPL-3.0, official android release
+  binary bundled unmodified as a child process
+  https://github.com/SagerNet/sing-box
+- Vazirmatn font — SIL Open Font License 1.1
+  https://github.com/rastikerdar/vazirmatn
+- geoip.dat / geosite.dat routing data as bundled in
+  AndroidLibXrayLite (v2fly/XTLS community data; upstream MIT /
+  CC-BY-SA-4.0)
+  https://github.com/v2fly/geoip
+  https://github.com/v2fly/domain-list-community
+
+Feature inspiration (ideas only; no code, UI, layouts, assets or texts
+copied) is credited in CREDITS.md: PattNG (patterniha, GPL-3.0),
+WhiteDNS suite (WhiteDNS; GPL-3.0/AGPL-3.0, WhiteDNS-Android
+proprietary — ideas only), ZedSecure (CluvexStudio, AGPL-3.0),
+ArasClient (ArasTey, GPL-3.0), Hiddify (GPL-3.0), and
+SniMirage/Decoy222 (parsa222, MIT / MPL-2.0).

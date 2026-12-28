@@ -1,0 +1,43 @@
+# === NEVER COMMIT: signing keys & secrets ===
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+keystore.properties
+signing.properties
+local.properties
+.env
+.env.*
+
+# === NEVER COMMIT: user configs / subscriptions / private data ===
+*.conf
+configs/
+subscriptions/
+*.zsx
+*.arasc
+
+# === Build outputs ===
+build/
+app/build/
+.gradle/
+*.apk
+*.aab
+*.dex
+*.class
+captures/
+.externalNativeBuild/
+.cxx/
+
+# === Bundled core binaries (fetch per CREDITS.md / README) ===
+app/libs/*.aar
+app/src/main/jniLibs/**/*.so
+cores/
+candidates/
+
+# === IDE / OS ===
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

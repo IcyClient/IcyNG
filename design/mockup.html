@@ -1,0 +1,418 @@
+<!-- v2.8 note: historical mockup. Current scope is PattNG/PattN only; Smart Connect/scanners/diagnostics/engines/privacy/HWID/urltest/combos/dnst were deleted. See FEATURE-MATRIX.md. -->
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IcyNG ـ سیستم بصری پریمیوم</title>
+<style>
+  :root{
+    --bg:#04060C; --canvas:#060B16; --s1:#0A1222; --s2:#0E1830; --s3:#142242;
+    --line:rgba(126,166,255,.16); --line2:rgba(126,166,255,.30);
+    --ink:#EDF3FF; --ink2:#A9BCE0; --ink3:#8498BC;
+    --blue:#2F6BFF; --blue2:#5B93FF; --blue3:#8FBBFF;
+    --teal:#00C2A8; --teal2:#2EE6C8; --amber:#F5A524; --green:#4ADE80; --red:#F87171;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;letter-spacing:0}
+  body{font-family:Vazirmatn,Tahoma,'Segoe UI',system-ui,sans-serif;color:var(--ink);
+    background:
+      radial-gradient(1100px 620px at 85% -10%,rgba(47,107,255,.22),transparent 60%),
+      radial-gradient(900px 560px at 8% 0%,rgba(0,194,168,.10),transparent 55%),
+      radial-gradient(1200px 800px at 50% 115%,rgba(29,78,216,.14),transparent 60%),
+      var(--bg);
+    padding:44px 16px 52px}
+  h1{text-align:center;font-size:30px;font-weight:800;line-height:1.5}
+  h1 .grad{background:linear-gradient(90deg,var(--blue3),var(--teal2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{text-align:center;color:var(--ink2);font-size:14px;margin:10px auto 36px;max-width:800px;line-height:2}
+  .row{display:flex;gap:36px;justify-content:center;flex-wrap:wrap;align-items:flex-start}
+  .col{text-align:center}
+  .col h2{font-size:18px;font-weight:700;line-height:1.6}
+  .col p{color:var(--ink3);font-size:12.5px;margin:2px 0 16px;line-height:1.9}
+  .num{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+  svg.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  svg.ic.sm{width:15px;height:15px}
+
+  /* ---------- phone shell ---------- */
+  .phone{width:340px;height:712px;border-radius:48px;position:relative;overflow:hidden;text-align:right;
+    display:flex;flex-direction:column;
+    background:
+      radial-gradient(420px 300px at 88% -6%,rgba(47,107,255,.30),transparent 62%),
+      radial-gradient(380px 280px at -12% 30%,rgba(0,194,168,.12),transparent 60%),
+      radial-gradient(460px 340px at 50% 108%,rgba(29,78,216,.20),transparent 62%),
+      linear-gradient(180deg,#070D1B,#04060C 70%);
+    border:1px solid var(--line2);
+    box-shadow:0 34px 80px rgba(0,0,0,.72),0 0 0 6px #0A0F1C,0 0 0 7px rgba(126,166,255,.18),inset 0 1px 0 rgba(180,205,255,.22)}
+  .phone:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+    background-image:radial-gradient(rgba(160,190,255,.35) 1px,transparent 1.4px),radial-gradient(rgba(160,190,255,.18) 1px,transparent 1.4px);
+    background-size:110px 110px,64px 64px;background-position:12px 30px,44px 90px;
+    -webkit-mask-image:linear-gradient(180deg,#000 0,transparent 46%);mask-image:linear-gradient(180deg,#000 0,transparent 46%)}
+  .notch{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:96px;height:24px;border-radius:999px;background:#02040A;border:1px solid rgba(126,166,255,.14);z-index:5}
+  .body{position:relative;z-index:2;display:flex;flex-direction:column;flex:1;padding-bottom:96px;overflow:hidden}
+
+  /* ---------- shared components ---------- */
+  .head{display:flex;justify-content:space-between;align-items:center;padding:48px 20px 6px}
+  .brand{display:flex;align-items:center;gap:10px}
+  .logo{width:38px;height:38px;border-radius:13px;display:grid;place-items:center;color:#fff;
+    background:linear-gradient(150deg,#5B93FF,#1D4ED8 72%);box-shadow:0 8px 20px rgba(47,107,255,.45),inset 0 1px 0 rgba(255,255,255,.45)}
+  .brand b{font-size:19px;font-weight:800;line-height:1.4}
+  .brand small{display:block;color:var(--ink3);font-size:11px;line-height:1.7}
+  .head h2{font-size:21px;font-weight:800;line-height:1.5}
+  .iconbtn{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;color:var(--ink2);
+    background:rgba(20,34,66,.55);border:1px solid var(--line);backdrop-filter:blur(8px)}
+  .chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 12px;font-size:11.5px;line-height:1.7}
+  .chip.ok{background:rgba(74,222,128,.12);color:var(--green);border:1px solid rgba(74,222,128,.42)}
+  .chip .dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 10px rgba(74,222,128,.95)}
+  .card{border-radius:22px;border:1px solid var(--line);
+    background:linear-gradient(165deg,rgba(28,45,82,.72),rgba(10,18,34,.88) 62%);
+    box-shadow:inset 0 1px 0 rgba(180,205,255,.14),0 14px 30px rgba(0,0,0,.38)}
+  .glass{background:rgba(14,24,48,.55);border:1px solid var(--line);backdrop-filter:blur(14px);
+    box-shadow:inset 0 1px 0 rgba(180,205,255,.16),0 14px 30px rgba(0,0,0,.35)}
+
+  /* floating glass bottom nav */
+  .nav{position:absolute;z-index:6;bottom:16px;right:16px;left:16px;height:66px;border-radius:24px;
+    display:flex;align-items:stretch;padding:7px;
+    background:rgba(10,17,33,.72);border:1px solid var(--line2);backdrop-filter:blur(18px) saturate(1.4);
+    box-shadow:0 20px 44px rgba(0,0,0,.55),inset 0 1px 0 rgba(180,205,255,.20)}
+  .nav span{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+    color:var(--ink3);font-size:11px;line-height:1.6;border-radius:17px}
+  .nav span.on{color:#fff;background:linear-gradient(160deg,rgba(91,147,255,.85),rgba(29,78,216,.85));
+    box-shadow:0 8px 20px rgba(47,107,255,.45),inset 0 1px 0 rgba(255,255,255,.4)}
+  .nav svg.ic{width:21px;height:21px}
+
+  /* ---------- home: route ---------- */
+  .statusline{display:flex;justify-content:space-between;align-items:center;padding:10px 20px 0}
+  .exitip{color:var(--ink2);font-size:12px;display:flex;gap:6px;align-items:center}
+  .route{position:relative;margin:16px 20px 0;padding:16px 18px 10px;border-radius:26px}
+  .route h3{font-size:13px;color:var(--ink2);font-weight:600;margin-bottom:8px}
+  .rail{position:absolute;right:36px;top:64px;bottom:34px;width:3px;border-radius:3px;
+    background:repeating-linear-gradient(180deg,var(--teal2) 0 7px,transparent 7px 13px);
+    filter:drop-shadow(0 0 6px rgba(46,230,200,.55));opacity:.9}
+  .stop{position:relative;display:flex;align-items:center;gap:14px;padding:9px 0}
+  .stop .node2{width:35px;height:35px;border-radius:50%;flex:none;display:grid;place-items:center;z-index:1;
+    background:#081226;border:2px solid var(--teal);color:var(--teal2);box-shadow:0 0 0 5px rgba(0,194,168,.10)}
+  .stop.active .node2{border-color:var(--blue2);color:var(--blue3);box-shadow:0 0 0 5px rgba(47,107,255,.14),0 0 18px rgba(47,107,255,.55)}
+  .stop .node2 svg.ic{width:17px;height:17px}
+  .stop .grow{flex:1;min-width:0}
+  .stop b{font-size:15px;font-weight:700;line-height:1.6}
+  .stop small{display:block;color:var(--ink3);font-size:11.5px;line-height:1.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tag{flex:none;border-radius:999px;padding:4px 10px;font-size:11px;line-height:1.7;
+    background:rgba(0,194,168,.12);color:var(--teal2);border:1px solid rgba(0,194,168,.42)}
+  .tag.warm{background:rgba(245,165,36,.12);color:#FBBF24;border-color:rgba(245,165,36,.45)}
+
+  /* ---------- home: orbit connect ---------- */
+  .orbit{position:relative;width:216px;height:216px;margin:20px auto 0}
+  .orbit .halo{position:absolute;inset:-34px;border-radius:50%;
+    background:radial-gradient(circle,rgba(47,107,255,.38),rgba(47,107,255,.10) 52%,transparent 70%)}
+  .orbit .pulse{position:absolute;inset:6px;border-radius:50%;border:1.5px solid rgba(91,147,255,.35)}
+  .orbit .pulse2{position:absolute;inset:-12px;border-radius:50%;border:1px solid rgba(91,147,255,.16)}
+  .orbit svg.rings{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+  .orbit .sat{position:absolute;width:20px;height:20px;border-radius:50%;top:2px;left:98px;z-index:3;
+    background:radial-gradient(circle at 34% 30%,#FFD98A,var(--amber) 62%,#B45309);
+    border:3px solid #060B16;box-shadow:0 0 20px rgba(245,165,36,.95)}
+  .orbit .sat:after{content:"";position:absolute;inset:-11px;border-radius:50%;border:1px solid rgba(245,165,36,.4)}
+  .core{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:138px;height:138px;border-radius:50%;
+    color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;z-index:2;
+    background:radial-gradient(circle at 32% 24%,#8FBBFF 0,#3D7BFF 34%,#1D4ED8 72%,#173F9E 100%);
+    box-shadow:0 22px 46px rgba(47,107,255,.55),inset 0 2px 2px rgba(255,255,255,.55),inset 0 -14px 26px rgba(4,10,40,.5)}
+  .core svg.ic{width:26px;height:26px;stroke-width:2.1}
+  .core b{font-size:18px;font-weight:800;line-height:1.5}
+  .core span{font-size:11.5px;opacity:.94;line-height:1.7}
+  .smart{margin:20px 20px 0;border-radius:20px;padding:15px;display:flex;align-items:center;justify-content:center;gap:9px;
+    font-weight:700;font-size:15px;color:#06231D;
+    background:linear-gradient(90deg,var(--teal2),#4DC9FF);box-shadow:0 14px 32px rgba(0,194,168,.32),inset 0 1px 0 rgba(255,255,255,.6)}
+  .stats{display:flex;gap:10px;padding:14px 20px 0}
+  .stat{flex:1;padding:12px 4px 10px;text-align:center;border-radius:18px}
+  .stat small{display:block;color:var(--ink3);font-size:11px;line-height:1.7}
+  .stat b{font-size:19px;font-weight:800;line-height:1.5}
+  .stat .unit{font-size:10.5px;color:var(--ink3);font-weight:400}
+
+  /* ---------- servers ---------- */
+  .search{margin:14px 20px 0;padding:14px 16px;border-radius:18px;display:flex;gap:10px;align-items:center;color:var(--ink3);font-size:13.5px}
+  .subcard{margin:12px 20px 0;padding:16px;border-radius:24px;position:relative;overflow:hidden}
+  .subcard:before{content:"";position:absolute;inset:0;background:radial-gradient(260px 140px at 100% 0,rgba(47,107,255,.34),transparent 65%);pointer-events:none}
+  .subcard .top{display:flex;justify-content:space-between;align-items:center;position:relative}
+  .subcard b{font-size:15px;font-weight:700}
+  .refresh{color:var(--blue3);font-size:12px;display:flex;gap:5px;align-items:center}
+  .subcard small{color:var(--ink2);font-size:12px;display:block;margin-top:6px;line-height:1.9;position:relative}
+  .bar{height:8px;border-radius:8px;background:rgba(126,166,255,.16);margin-top:12px;overflow:hidden;direction:ltr;position:relative}
+  .bar i{display:block;height:100%;width:38%;border-radius:8px;background:linear-gradient(90deg,var(--teal),var(--blue2));box-shadow:0 0 12px rgba(0,194,168,.6)}
+  .tools{display:flex;gap:8px;margin:12px 20px 0}
+  .tools span{flex:1;text-align:center;padding:11px 2px;font-size:12.5px;color:var(--ink2);border-radius:15px;
+    display:flex;align-items:center;justify-content:center;gap:5px}
+  .tools span.hot{color:var(--teal2);border-color:rgba(0,194,168,.45);background:rgba(0,194,168,.10)}
+  .srv{margin:10px 20px 0;padding:13px 14px;border-radius:20px;display:flex;align-items:center;gap:12px}
+  .srv .avatar{width:44px;height:44px;border-radius:15px;flex:none;display:grid;place-items:center;
+    font-size:12px;font-weight:800;direction:ltr;color:#fff;
+    background:linear-gradient(150deg,#3D7BFF,#173F9E);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 8px 18px rgba(47,107,255,.32)}
+  .srv .avatar.teal{background:linear-gradient(150deg,#00C2A8,#046C5E)}
+  .srv .avatar.amber{background:linear-gradient(150deg,#F5A524,#92400E)}
+  .srv .avatar.grey{background:linear-gradient(150deg,#475569,#1E293B)}
+  .srv .grow{flex:1;min-width:0}
+  .srv b{font-size:14.5px;font-weight:700;line-height:1.6;display:flex;align-items:center;gap:6px}
+  .srv b svg.ic{width:14px;height:14px;color:var(--amber);fill:var(--amber)}
+  .srv small{display:block;color:var(--ink3);font-size:11.5px;line-height:1.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .badge{border-radius:7px;padding:1px 7px;font-size:10px;direction:ltr;unicode-bidi:isolate;
+    background:rgba(47,107,255,.16);color:var(--blue3);border:1px solid rgba(126,166,255,.4)}
+  .ping{text-align:center;flex:none;min-width:52px}
+  .ping b{font-size:17px;font-weight:800;line-height:1.4;justify-content:center}
+  .ping small{color:var(--ink3);font-size:10.5px;line-height:1.7}
+  .meter{display:flex;gap:2.5px;justify-content:center;margin-top:4px;direction:ltr}
+  .meter i{width:4px;border-radius:2px;background:rgba(126,166,255,.22)}
+  .meter i:nth-child(1){height:5px}.meter i:nth-child(2){height:8px}.meter i:nth-child(3){height:11px}.meter i:nth-child(4){height:14px}
+  .ping.good b{color:var(--green)} .ping.good .meter i.on{background:var(--green)}
+  .ping.mid b{color:#FBBF24} .ping.mid .meter i.on{background:#FBBF24}
+  .ping.bad b{color:var(--red)}
+  .srv.sel{border-color:var(--blue2);background:linear-gradient(165deg,rgba(47,107,255,.30),rgba(10,18,34,.9) 68%);
+    box-shadow:0 0 0 1px var(--blue),0 16px 34px rgba(47,107,255,.30),inset 0 1px 0 rgba(180,205,255,.25)}
+  .srv.dead{opacity:.55}
+  .fab{position:absolute;z-index:6;bottom:100px;left:20px;width:58px;height:58px;border-radius:19px;color:#fff;
+    display:grid;place-items:center;background:linear-gradient(155deg,#5B93FF,#1D4ED8);
+    box-shadow:0 16px 34px rgba(47,107,255,.55),inset 0 1px 0 rgba(255,255,255,.45)}
+  .fab svg.ic{width:26px;height:26px;stroke-width:2.2}
+
+  /* ---------- cockpit ---------- */
+  .live{display:flex;align-items:center;gap:7px;color:var(--green);font-size:12.5px}
+  .live .dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 12px rgba(74,222,128,.95)}
+  .gauges{display:flex;gap:10px;padding:18px 20px 0}
+  .gauge{flex:1;padding:14px 2px 11px;text-align:center;border-radius:22px}
+  .dial{position:relative;width:84px;height:84px;margin:0 auto}
+  .dial svg{width:100%;height:100%;transform:rotate(135deg)}
+  .dial .track{fill:none;stroke:rgba(126,166,255,.16);stroke-width:7;stroke-linecap:round}
+  .dial .val{fill:none;stroke-width:7;stroke-linecap:round}
+  .dial .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .dial b{font-size:19px;font-weight:800;line-height:1.35}
+  .dial small{font-size:9.5px;color:var(--ink3);line-height:1.5}
+  .gauge>small{display:block;margin-top:8px;color:var(--ink2);font-size:12px;line-height:1.7}
+  .health{margin:14px 20px 0;padding:14px 8px;border-radius:20px;display:flex}
+  .health span{flex:1;text-align:center;font-size:11.5px;color:var(--ink2);line-height:1.8}
+  .health .dot{display:block;width:9px;height:9px;border-radius:50%;background:var(--green);margin:0 auto 5px;box-shadow:0 0 12px rgba(74,222,128,.95)}
+  .health span+span{border-right:1px solid var(--line)}
+  .server{margin:12px 20px 0;padding:16px;border-radius:22px;font-size:12.5px;color:var(--ink2);line-height:2.15}
+  .server .top{display:flex;justify-content:space-between;align-items:center}
+  .server b{color:var(--ink);font-size:15px;font-weight:700}
+  .copy{color:var(--blue3);border:1px solid rgba(126,166,255,.45);border-radius:9px;padding:3px 11px;font-size:11.5px;
+    display:inline-flex;gap:5px;align-items:center;background:rgba(47,107,255,.12)}
+  .chart{margin:12px 20px 0;padding:15px 16px 8px;border-radius:22px}
+  .chart .top{display:flex;justify-content:space-between;align-items:center}
+  .chart small{color:var(--ink3);font-size:11.5px}
+  .chart b{font-size:13px;color:var(--teal2)}
+  .cbtn{margin:16px 20px 0;border-radius:19px;padding:16px;text-align:center;font-weight:800;font-size:15.5px;
+    color:#FECACA;background:linear-gradient(160deg,rgba(248,113,113,.22),rgba(127,29,29,.30));
+    border:1px solid rgba(248,113,113,.55);box-shadow:0 14px 30px rgba(220,38,38,.18),inset 0 1px 0 rgba(255,255,255,.18)}
+
+  /* ---------- tools ---------- */
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin:16px 20px 0}
+  .tool{padding:16px;border-radius:22px}
+  .tool .tic{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;margin-bottom:11px;color:#fff;
+    background:linear-gradient(150deg,#3D7BFF,#173F9E);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 8px 18px rgba(47,107,255,.30)}
+  .tool:nth-child(2) .tic{background:linear-gradient(150deg,#00C2A8,#046C5E)}
+  .tool:nth-child(3) .tic{background:linear-gradient(150deg,#F5A524,#92400E)}
+  .tool:nth-child(4) .tic{background:linear-gradient(150deg,#2EE6C8,#0E7490)}
+  .tool:nth-child(5) .tic{background:linear-gradient(150deg,#5B93FF,#1D4ED8)}
+  .tool:nth-child(6) .tic{background:linear-gradient(150deg,#475569,#0F172A)}
+  .tool b{font-size:13.5px;font-weight:700;display:block;line-height:1.7}
+  .tool small{color:var(--ink3);font-size:11.5px;line-height:1.85;display:block;margin-top:3px}
+  .tool .st{color:var(--teal2);font-size:11.5px;display:block;margin-top:7px}
+  .sect{margin:20px 22px 0;color:var(--ink3);font-size:12.5px;font-weight:600}
+  .rowset{margin:10px 20px 0;padding:14px 16px;border-radius:19px;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13.5px}
+  .rowset .grow{flex:1}
+  .rowset small{color:var(--ink3);font-size:11.5px;display:block;margin-top:3px;line-height:1.8}
+  .rowset .chev{color:var(--ink3)}
+  .sw{width:50px;height:29px;border-radius:999px;flex:none;position:relative;
+    background:linear-gradient(90deg,var(--blue),#4DC9FF);box-shadow:0 6px 16px rgba(47,107,255,.45),inset 0 1px 0 rgba(255,255,255,.4)}
+  .sw:after{content:"";position:absolute;top:3px;left:3px;width:23px;height:23px;border-radius:50%;background:#fff;
+    box-shadow:0 3px 8px rgba(0,0,0,.35)}
+  .note{max-width:840px;margin:36px auto 0;text-align:center;color:var(--ink3);font-size:12.5px;line-height:2.1}
+</style>
+</head>
+<body>
+<h1>IcyNG ـ <span class="grad">سیستم بصری پریمیوم</span></h1>
+<p class="sub">هویت اورجینال «مسیر + مدار + کابین» با پالت آبی و مشکی: عمق لایه‌ای سرمه‌ای، درخشش کنترل‌شده فقط در سه نقطهٔ معنادار، آیکون‌های هندسی اختصاصی، تایپوگرافی فارسی وزیرمتن و ناوبری شناور شیشه‌ای. اعداد داخل موکاپ نمونهٔ نمایشی‌اند؛ در اپ واقعی همهٔ بخش‌ها با دادهٔ واقعی کار می‌کنند.</p>
+<div class="row">
+
+  <!-- HOME -->
+  <div class="col">
+    <h2>خانه</h2><p>مسیرت را خودت انتخاب کن</p>
+    <div class="phone"><div class="notch"></div><div class="body">
+      <div class="head">
+        <div class="brand"><span class="logo"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M20.5 9.5A9 9 0 1 0 21 14"/><circle cx="20.6" cy="6.4" r="1.7" fill="currentColor" stroke="none"/></svg></span>
+          <span><b>IcyNG</b><small>مسیرت را خودت انتخاب کن</small></span></div>
+        <span class="iconbtn"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></span>
+      </div>
+      <div class="statusline">
+        <span class="chip ok"><span class="dot"></span>سپر فعال ـ وصل است</span>
+        <span class="exitip">خروجی: آمستردام <span class="num">185.**.**.14</span></span>
+      </div>
+      <div class="route glass">
+        <h3>مسیر اتصال تو</h3><div class="rail"></div>
+        <div class="stop"><span class="node2"><svg class="ic" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M10.8 18.6h2.4"/></svg></span>
+          <span class="grow"><b>گوشی تو</b><small>Galaxy A54 ـ همهٔ اپ‌ها از مسیر</small></span></div>
+        <div class="stop"><span class="node2"><svg class="ic" viewBox="0 0 24 24"><path d="M13 2.5 4.5 13.5H11L9.8 21.5 18.5 10H12z"/></svg></span>
+          <span class="grow"><b>موتور Xray</b><small>VLESS + XHTTP + REALITY</small></span><span class="tag">Xray</span></div>
+        <div class="stop active"><span class="node2"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M3.4 12h17.2M12 3.4c2.5 2.4 3.7 5.3 3.7 8.6s-1.2 6.2-3.7 8.6c-2.5-2.4-3.7-5.3-3.7-8.6S9.5 5.8 12 3.4z"/></svg></span>
+          <span class="grow"><b>سرور آمستردام</b><small>هلند ـ سریع‌ترین سرور فعلی</small></span><span class="tag warm num">85 ms</span></div>
+        <div class="stop"><span class="node2"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l7 2.6v5.2c0 4.6-3 8-7 9.7-4-1.7-7-5.1-7-9.7V5.6z"/><path d="m9 11.6 2.2 2.2 4-4.2"/></svg></span>
+          <span class="grow"><b>خروجی اینترنت</b><small>هلند ـ <span class="num">185.**.**.14</span></small></span><span class="tag">بدون نشت</span></div>
+      </div>
+      <div class="orbit"><div class="halo"></div><div class="pulse2"></div><div class="pulse"></div>
+        <svg class="rings" viewBox="0 0 216 216">
+          <circle cx="108" cy="108" r="100" fill="none" stroke="rgba(126,166,255,.20)" stroke-width="1.6" stroke-dasharray="2 7" stroke-linecap="round"/>
+          <circle cx="108" cy="108" r="88" fill="none" stroke="rgba(126,166,255,.16)" stroke-width="7"/>
+          <circle cx="108" cy="108" r="88" fill="none" stroke="url(#og)" stroke-width="7" stroke-linecap="round" stroke-dasharray="415 553"/>
+          <defs><linearGradient id="og" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#2EE6C8"/><stop offset=".55" stop-color="#5B93FF"/><stop offset="1" stop-color="#1D4ED8"/>
+          </linearGradient></defs>
+        </svg>
+        <div class="sat"></div>
+        <div class="core"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>
+          <b>وصل است</b><span>در مدار هستی</span><span class="num">01:24:36</span></div>
+      </div>
+      <div class="smart"><svg class="ic" viewBox="0 0 24 24"><path d="M13 2.5 4.5 13.5H11L9.8 21.5 18.5 10H12z"/></svg>سریع‌ترین مسیر ـ تست و اتصال خودکار</div>
+      <div class="stats">
+        <div class="stat card"><small>پینگ</small><b class="num">85</b> <span class="unit">ms</span></div>
+        <div class="stat card"><small>دانلود</small><b class="num">142</b> <span class="unit">Mbps</span></div>
+        <div class="stat card"><small>آپلود</small><b class="num">38</b> <span class="unit">Mbps</span></div>
+      </div>
+    </div>
+    <div class="nav">
+      <span class="on"><svg class="ic" viewBox="0 0 24 24"><path d="M4 11.2 12 4l8 7.2V20a1.6 1.6 0 0 1-1.6 1.6h-4.2v-6h-4.4v6H5.6A1.6 1.6 0 0 1 4 20z"/></svg>خانه</span>
+      <span><svg class="ic" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="6.4" rx="2.2"/><rect x="3.5" y="13.1" width="17" height="6.4" rx="2.2"/><path d="M6.8 7.7h.01M6.8 16.3h.01"/></svg>سرورها</span>
+      <span><svg class="ic" viewBox="0 0 24 24"><path d="M14.7 6.3a4.4 4.4 0 0 0-5.9 5.4L3 17.5V21h3.5l5.8-5.8a4.4 4.4 0 0 0 5.4-5.9l-3 3-2.4-.6-.6-2.4z"/></svg>ابزارها</span>
+      <span><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>تنظیمات</span>
+    </div></div>
+  </div>
+
+  <!-- SERVERS -->
+  <div class="col">
+    <h2>سرورها و اشتراک</h2><p>مرتب بر اساس پینگ، نتیجه ماندگار</p>
+    <div class="phone"><div class="notch"></div><div class="body">
+      <div class="head"><h2>سرورها</h2><span class="chip ok"><span class="dot"></span>همهٔ اشتراک‌ها</span></div>
+      <div class="search glass"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.6-4.6"/></svg>جستجوی سرور، کشور یا پروتکل…</div>
+      <div class="subcard card">
+        <div class="top"><b>اشتراک اصلی من</b><span class="refresh"><svg class="ic sm" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M21 3.5v4h-4"/></svg>به‌روزرسانی</span></div>
+        <small>حجم: <span class="num">38 / 100 GB</span> ـ انقضا: ۲۳ روز دیگر ـ آخرین به‌روزرسانی ۱۰ دقیقه پیش</small>
+        <div class="bar"><i></i></div>
+      </div>
+      <div class="tools">
+        <span class="card hot"><svg class="ic sm" viewBox="0 0 24 24"><path d="M13 2.5 4.5 13.5H11L9.8 21.5 18.5 10H12z"/></svg>تست همه</span>
+        <span class="card">مرتب: پینگ</span><span class="card">فیلتر</span><span class="card">پاک‌سازی</span>
+      </div>
+      <div class="srv card sel"><span class="avatar">NL</span>
+        <span class="grow"><b><svg class="ic" viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z"/></svg>آمستردام ـ XHTTP</b>
+        <small><span class="badge">VLESS·XHTTP·REALITY</span> هلند ـ ۲ دقیقه پیش</small></span>
+        <span class="ping good"><b class="num">85</b><small>ms ـ عالی</small><span class="meter"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span></span></div>
+      <div class="srv card"><span class="avatar">NL</span>
+        <span class="grow"><b>آمستردام ـ MAX</b>
+        <small><span class="badge">VLESS·Vision·ML-KEM</span> هلند ـ ۲ دقیقه پیش</small></span>
+        <span class="ping good"><b class="num">92</b><small>ms ـ عالی</small><span class="meter"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span></span></div>
+      <div class="srv card"><span class="avatar teal">NL</span>
+        <span class="grow"><b>آمستردام ـ HY2</b>
+        <small><span class="badge">Hysteria2·Salamander</span> محافظت‌شده با pin</small></span>
+        <span class="ping mid"><b class="num">118</b><small>ms ـ خوب</small><span class="meter"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span></span></div>
+      <div class="srv card"><span class="avatar amber">DE</span>
+        <span class="grow"><b>فرانکفورت ـ WS</b>
+        <small><span class="badge">VLESS·WS</span> آلمان ـ دیروز</small></span>
+        <span class="ping mid"><b class="num">164</b><small>ms ـ متوسط</small><span class="meter"><i class="on"></i><i class="on"></i><i></i><i></i></span></span></div>
+      <div class="srv card dead"><span class="avatar grey">--</span>
+        <span class="grow"><b>سرور قدیمی</b>
+        <small><span class="badge">Trojan</span> پاسخ نداد ـ ته فهرست</small></span>
+        <span class="ping bad"><b>ـ</b><small>مرده</small><span class="meter"><i></i><i></i><i></i><i></i></span></span></div>
+    </div>
+    <div class="fab"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+    <div class="nav">
+      <span><svg class="ic" viewBox="0 0 24 24"><path d="M4 11.2 12 4l8 7.2V20a1.6 1.6 0 0 1-1.6 1.6h-4.2v-6h-4.4v6H5.6A1.6 1.6 0 0 1 4 20z"/></svg>خانه</span>
+      <span class="on"><svg class="ic" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="6.4" rx="2.2"/><rect x="3.5" y="13.1" width="17" height="6.4" rx="2.2"/><path d="M6.8 7.7h.01M6.8 16.3h.01"/></svg>سرورها</span>
+      <span><svg class="ic" viewBox="0 0 24 24"><path d="M14.7 6.3a4.4 4.4 0 0 0-5.9 5.4L3 17.5V21h3.5l5.8-5.8a4.4 4.4 0 0 0 5.4-5.9l-3 3-2.4-.6-.6-2.4z"/></svg>ابزارها</span>
+      <span><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>تنظیمات</span>
+    </div></div>
+  </div>
+
+  <!-- COCKPIT -->
+  <div class="col">
+    <h2>جزئیات زنده</h2><p>کابین ـ همه‌چیز زیر دستت</p>
+    <div class="phone"><div class="notch"></div><div class="body">
+      <div class="head"><h2>جزئیات زنده</h2><span class="live"><span class="dot"></span>وصل ـ <span class="num">01:24:36</span></span></div>
+      <div class="gauges">
+        <div class="gauge card"><div class="dial">
+          <svg viewBox="0 0 84 84"><circle class="track" cx="42" cy="42" r="35" stroke-dasharray="165 220"/>
+          <circle class="val" cx="42" cy="42" r="35" stroke="#5B93FF" stroke-dasharray="102 220"/></svg>
+          <span class="center"><b class="num">85</b><small>ms</small></span></div><small>پینگ</small></div>
+        <div class="gauge card"><div class="dial">
+          <svg viewBox="0 0 84 84"><circle class="track" cx="42" cy="42" r="35" stroke-dasharray="165 220"/>
+          <circle class="val" cx="42" cy="42" r="35" stroke="#2EE6C8" stroke-dasharray="129 220"/></svg>
+          <span class="center"><b class="num">142</b><small>Mbps</small></span></div><small>دانلود</small></div>
+        <div class="gauge card"><div class="dial">
+          <svg viewBox="0 0 84 84"><circle class="track" cx="42" cy="42" r="35" stroke-dasharray="165 220"/>
+          <circle class="val" cx="42" cy="42" r="35" stroke="#F5A524" stroke-dasharray="74 220"/></svg>
+          <span class="center"><b class="num">38</b><small>Mbps</small></span></div><small>آپلود</small></div>
+      </div>
+      <div class="health card">
+        <span><i class="dot"></i>IP سالم</span><span><i class="dot"></i>DNS سالم</span>
+        <span><i class="dot"></i>IPv6 سالم</span><span><i class="dot"></i>WebRTC سالم</span>
+      </div>
+      <div class="server card">
+        <div class="top"><b>آمستردام ـ XHTTP</b><span class="copy"><svg class="ic sm" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.4"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></svg>کپی</span></div>
+        پروتکل: <span class="num">VLESS + XHTTP + REALITY</span><br>
+        موتور: <span class="num">Xray</span> ـ مسیریابی: همه از مسیر<br>
+        خروجی واقعی: آمستردام ـ <span class="num">185.**.**.14</span><br>
+        حجم جلسه: <span class="num">1.8 GB</span> ـ Kill Switch: فعال
+      </div>
+      <div class="chart card">
+        <div class="top"><small>ترافیک ۶۰ ثانیهٔ اخیر</small><b class="num">142 Mbps</b></div>
+        <svg viewBox="0 0 280 76" style="width:100%;height:76px;display:block" preserveAspectRatio="none">
+          <defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="rgba(46,230,200,.45)"/><stop offset="1" stop-color="rgba(47,107,255,0)"/>
+          </linearGradient></defs>
+          <path d="M0 62 C28 58 40 44 62 48 C84 52 96 34 118 38 C140 42 152 22 174 26 C196 30 208 14 230 18 C250 21 264 12 280 10 L280 76 L0 76 Z" fill="url(#cg)"/>
+          <path d="M0 62 C28 58 40 44 62 48 C84 52 96 34 118 38 C140 42 152 22 174 26 C196 30 208 14 230 18 C250 21 264 12 280 10" fill="none" stroke="#2EE6C8" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="230" cy="18" r="4" fill="#2EE6C8" stroke="#060B16" stroke-width="2"/>
+        </svg>
+      </div>
+      <div class="cbtn">قطع اتصال</div>
+    </div>
+    <div class="nav">
+      <span class="on"><svg class="ic" viewBox="0 0 24 24"><path d="M4 11.2 12 4l8 7.2V20a1.6 1.6 0 0 1-1.6 1.6h-4.2v-6h-4.4v6H5.6A1.6 1.6 0 0 1 4 20z"/></svg>خانه</span>
+      <span><svg class="ic" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="6.4" rx="2.2"/><rect x="3.5" y="13.1" width="17" height="6.4" rx="2.2"/><path d="M6.8 7.7h.01M6.8 16.3h.01"/></svg>سرورها</span>
+      <span><svg class="ic" viewBox="0 0 24 24"><path d="M14.7 6.3a4.4 4.4 0 0 0-5.9 5.4L3 17.5V21h3.5l5.8-5.8a4.4 4.4 0 0 0 5.4-5.9l-3 3-2.4-.6-.6-2.4z"/></svg>ابزارها</span>
+      <span><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>تنظیمات</span>
+    </div></div>
+  </div>
+
+  <!-- TOOLS -->
+  <div class="col">
+    <h2>ابزارها و تنظیمات</h2><p>همهٔ قابلیت‌ها، حداکثر دو لمس</p>
+    <div class="phone"><div class="notch"></div><div class="body">
+      <div class="head"><h2>ابزارها</h2>
+        <span class="iconbtn"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.6-4.6"/></svg></span></div>
+      <div class="grid">
+        <div class="tool card"><span class="tic"><svg class="ic" viewBox="0 0 24 24"><path d="M6.5 8h11a4.5 4.5 0 0 1 4.4 5.4l-.7 3A2.6 2.6 0 0 1 16.6 18l-1.7-2H9.1l-1.7 2a2.6 2.6 0 0 1-3.6-1.6l-.7-3A4.5 4.5 0 0 1 6.5 8z"/><path d="M8 11v3M6.5 12.5h3"/><path d="M16.2 11.2h.01M18.2 13.4h.01"/></svg></span>
+          <b>مسیر میان‌بر بازی</b><small>پینگ زنده و حالت رقابتی</small><span class="st">خاموش</span></div>
+        <div class="tool card"><span class="tic"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span>
+          <b>زنجیرهٔ اتصال</b><small>دو ایستگاه، هر دو جهت</small><span class="st">تک‌مسیر</span></div>
+        <div class="tool card"><span class="tic"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="4.6"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg></span>
+          <b>اسکنر Clean IP</b><small>آی‌پی تمیز برای شبکهٔ سخت</small><span class="st">آماده</span></div>
+        <div class="tool card"><span class="tic"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5.2 5.2a9.6 9.6 0 0 0 0 13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6"/></svg></span>
+          <b>اسکنر DNS</b><small>سریع‌ترین Resolver</small><span class="st">DoH فعال</span></div>
+        <div class="tool card"><span class="tic"><svg class="ic" viewBox="0 0 24 24"><path d="M4.5 19.5a9.5 9.5 0 1 1 15 0"/><path d="M12 15.5 16.4 9"/><circle cx="12" cy="15.5" r="1.6"/></svg></span>
+          <b>تست سرعت و MTU</b><small>دانلود، آپلود، بهترین MTU</small><span class="st">آخرین: عالی</span></div>
+        <div class="tool card"><span class="tic"><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.2 10.5V7.8a3.8 3.8 0 0 1 7.6 0v2.7"/><circle cx="12" cy="15.2" r="1.4" fill="currentColor" stroke="none"/></svg></span>
+          <b>پاکت محافظت‌شده</b><small>اشتراک بدون نمایش کانفیگ</small><span class="st">با رمز و انقضا</span></div>
+      </div>
+      <p class="sect">تنظیمات پرکاربرد</p>
+      <div class="rowset card"><span class="grow">Kill Switch و Always-on<small>سپر فعال ـ راهنمای اندروید</small></span><span class="sw"></span></div>
+      <div class="rowset card"><span class="grow">موتورها<small>Xray ـ sing-box ـ Aether</small></span><span class="chev"><svg class="ic" viewBox="0 0 24 24"><path d="m14.5 5.5-6 6.5 6 6.5"/></svg></span></div>
+      <div class="rowset card"><span class="grow">قانون‌ها و اپ‌ها<small>مسیریابی، per-app، geoip/geosite</small></span><span class="chev"><svg class="ic" viewBox="0 0 24 24"><path d="m14.5 5.5-6 6.5 6 6.5"/></svg></span></div>
+      <div class="rowset card"><span class="grow">پشتیبان‌گیری و لاگ<small>خروجی کامل، لاگ زندهٔ پاک‌سازی‌شده</small></span><span class="chev"><svg class="ic" viewBox="0 0 24 24"><path d="m14.5 5.5-6 6.5 6 6.5"/></svg></span></div>
+    </div>
+    <div class="nav">
+      <span><svg class="ic" viewBox="0 0 24 24"><path d="M4 11.2 12 4l8 7.2V20a1.6 1.6 0 0 1-1.6 1.6h-4.2v-6h-4.4v6H5.6A1.6 1.6 0 0 1 4 20z"/></svg>خانه</span>
+      <span><svg class="ic" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="6.4" rx="2.2"/><rect x="3.5" y="13.1" width="17" height="6.4" rx="2.2"/><path d="M6.8 7.7h.01M6.8 16.3h.01"/></svg>سرورها</span>
+      <span class="on"><svg class="ic" viewBox="0 0 24 24"><path d="M14.7 6.3a4.4 4.4 0 0 0-5.9 5.4L3 17.5V21h3.5l5.8-5.8a4.4 4.4 0 0 0 5.4-5.9l-3 3-2.4-.6-.6-2.4z"/></svg>ابزارها</span>
+      <span><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>تنظیمات</span>
+    </div></div>
+  </div>
+
+</div>
+<p class="note">هویت، چیدمان، آیکون‌ها و دارایی‌های IcyNG کاملاً اورجینال‌اند؛ از منابع طراحی فقط اصل‌های کلی گرفته شده، نه ظاهر هیچ اپی. سیستم بصری کامل، پژوهش، نقد نسخهٔ قبلی و مشخصات حرکت و هپتیک در DESIGN.md بخش ۱۳ است.</p>
+</body>
+</html>
