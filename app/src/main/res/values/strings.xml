@@ -44,6 +44,7 @@
     <string name="invalid_link">The link is not valid</string>
     <string name="configs_added">%1$s config(s) added</string>
     <string name="stations_arrived">%1$s station(s) arrived</string>
+    <string name="sub_filter_emptied">Filter matched nothing; existing configs were kept</string>
     <string name="fetching_sub">Fetching subscription…</string>
     <string name="sub_fetch_failed">Subscription fetch failed: %1$s</string>
     <string name="testing_ping">Testing ping…</string>
@@ -89,8 +90,8 @@
     <string name="orbit_cd">IcyNG connect button</string>
 
     <string name="notif_channel">IcyNG VPN</string>
-    <string name="notif_proxy">proxy</string>
-    <string name="notif_direct">direct</string>
+    <string name="notif_proxy">Proxy</string>
+    <string name="notif_direct">Direct</string>
     <string name="notif_stop">Disconnect</string>
 
     <string name="log_invalid_config">Invalid config</string>
@@ -113,8 +114,8 @@
     <string name="widget_no_server">No station selected</string>
     <string name="widget_speed">Down %1$s  Up %2$s</string>
     <string name="notif_restart">Restart</string>
-    <string name="notif_connected_title">IcyNG — connected</string>
-    <string name="notif_connecting_title">IcyNG — connecting…</string>
+    <string name="notif_connected_title">IcyNG — Connected</string>
+    <string name="notif_connecting_title">IcyNG — Trying to connect…</string>
     <string name="notif_line_server">Server: %1$s</string>
     <string name="notif_line_speed">Down %1$s   Up %2$s</string>
     <string name="notif_line_session">Session: %1$s • Down %2$s • Up %3$s</string>
@@ -266,6 +267,8 @@
     <string name="backup_desc">Password-encrypted container (AES-256-GCM). Keep the password safe; it cannot be recovered.</string>
     <string name="backup_export">Export backup (copy)</string>
     <string name="backup_import">Import backup (paste)</string>
+    <string name="backup_import_file">Import backup (file)</string>
+    <string name="backup_cancelled">Backup export cancelled</string>
     <string name="backup_password_hint">backup password (min 10 chars)</string>
     <string name="backup_paste_hint">paste backup text</string>
     <string name="backup_exported">Encrypted backup copied.</string>

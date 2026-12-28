@@ -27,7 +27,7 @@ public final class L10n {
 }
 JAVA
 "$JAVAC" -encoding UTF-8 -cp "$PROJ/app/libs/zxing-core.jar" -d "$OUT" $SRCS "$OUT/com/ali/icyng/L10n.java" "$PROJ"/tests/*.java
-for t in SecurityTest ParserTest ProtocolsTest DataTest RoutingTest AetherTest EngineTest UpdateTest BackupTest OrganizeTest ThemeTest SingBoxTest JsonImportTest AetherEditorTest ManualProfileTest ExitInfoTest QrTest FreeConfigsTest V219Test V220P0Test V220ScanTest V221Test V222Test V223Test V224Test V225Test V226Test V227Test V228Test V229Test V230Test V231Test V232Test V233Test V234Test V235Test V236Test V237Test V238Test V239Test V240Test V241Test V242RoutingTest V242LifecycleTest V243Test V244ATest V244BTest V245Test V246Test V247Test V248Test V249Test V250Test V251Test V252Test V253Test V254Test V255Test V256Test; do
+for t in SecurityTest ParserTest ProtocolsTest DataTest RoutingTest AetherTest EngineTest UpdateTest BackupTest OrganizeTest ThemeTest SingBoxTest JsonImportTest AetherEditorTest ManualProfileTest ExitInfoTest QrTest FreeConfigsTest V219Test V220P0Test V220ScanTest V221Test V222Test V223Test V224Test V225Test V226Test V227Test V228Test V229Test V230Test V231Test V232Test V233Test V234Test V235Test V236Test V237Test V238Test V239Test V240Test V241Test V242RoutingTest V242LifecycleTest V243Test V244ATest V244BTest V245Test V246Test V247Test V248Test V249Test V250Test V251Test V252Test V253Test V254Test V255Test V256Test V257Test; do
   echo "== $t =="
   "$JAVA" -cp "$OUT:$PROJ/app/libs/zxing-core.jar" "com.ali.icyng.$t"
 done

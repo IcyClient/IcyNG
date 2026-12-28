@@ -133,8 +133,8 @@ public class RoutingTest {
         check("backoff grows capped", Health.backoffMs(0) == 2000
                 && Health.backoffMs(1) == 4000 && Health.backoffMs(20) == 60000);
         check("decide reconnect same", Health.decide(1, 3, true) == Health.Decision.RECONNECT_SAME);
-        check("decide give up after retries", Health.decide(4, 3, true) == Health.Decision.GIVE_UP);
-        check("decide give up when auto off", Health.decide(1, 3, false) == Health.Decision.GIVE_UP);
+        check("decide never auto-disconnect", Health.decide(99, 3, true) == Health.Decision.RECONNECT_SAME);
+        check("decide reconnect even auto off flag", Health.decide(1, 3, false) == Health.Decision.RECONNECT_SAME);
         long[] stats = Health.sumProxyStats(
                 "proxy-0,uplink,100;proxy-0,downlink,200;proxy-1,uplink,50;direct,uplink,999;proxy,downlink,25");
         check("stats sum proxy-*", stats[0] == 150 && stats[1] == 225);

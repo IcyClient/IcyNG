@@ -570,7 +570,8 @@ public final class AetherEditor {
                 "outerHop", "wiw_outer", "mim_outer", "gool_outer",
                 "inner_hop", "innerHop", "wiw_inner", "mim_inner",
                 "gool_peer", "gool_inner",
-                "endpoint", "server", "host"}) {
+                "endpoint", "server", "host", "peer",
+                "scan_fresh", "scan-fresh"}) {
             q.remove(k);
         }
         f.extra.putAll(q);
@@ -829,6 +830,10 @@ public final class AetherEditor {
         p.address = f.address.trim();
         p.port = f.port;
         Map<String, String> q = new LinkedHashMap<>(f.extra);
+        // Hidden peer/scan_fresh must not override the visible
+        // address/port or re-enable auto-scan (audit v2.56).
+        q.keySet().removeIf(k -> k.trim().equalsIgnoreCase("peer")
+                || Profile.isScanFreshKey(k));
         q.put("protocol", f.protocol);
         // Only fields relevant to the chosen protocol are written, so
         // a hidden MASQUE field can never affect a WireGuard save.

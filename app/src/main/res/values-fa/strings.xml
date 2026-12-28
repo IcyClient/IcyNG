@@ -44,6 +44,7 @@
     <string name="invalid_link">لینک معتبر نیست</string>
     <string name="configs_added">%1$s کانفیگ اضافه شد</string>
     <string name="stations_arrived">%1$s ایستگاه رسید</string>
+    <string name="sub_filter_emptied">فیلتر چیزی پیدا نکرد؛ کانفیگ‌های قبلی حفظ شدند</string>
     <string name="fetching_sub">در حال دریافت اشتراک…</string>
     <string name="sub_fetch_failed">دریافت اشتراک ناموفق: %1$s</string>
     <string name="testing_ping">در حال تست پینگ…</string>
@@ -89,8 +90,8 @@
     <string name="orbit_cd">دکمه اتصال IcyNG</string>
 
     <string name="notif_channel">IcyNG VPN</string>
-    <string name="notif_proxy">پروکسی</string>
-    <string name="notif_direct">مستقیم</string>
+    <string name="notif_proxy">Proxy</string>
+    <string name="notif_direct">Direct</string>
     <string name="notif_stop">قطع</string>
 
     <string name="log_invalid_config">کانفیگ نامعتبر</string>
@@ -113,8 +114,8 @@
     <string name="widget_no_server">ایستگاهی انتخاب نشده</string>
     <string name="widget_speed">دانلود %1$s  آپلود %2$s</string>
     <string name="notif_restart">ری‌استارت</string>
-    <string name="notif_connected_title">IcyNG — وصل</string>
-    <string name="notif_connecting_title">IcyNG — در حال اتصال…</string>
+    <string name="notif_connected_title">IcyNG — متصل</string>
+    <string name="notif_connecting_title">IcyNG — در حال تلاش برای اتصال…</string>
     <string name="notif_line_server">سرور: %1$s</string>
     <string name="notif_line_speed">دانلود %1$s   آپلود %2$s</string>
     <string name="notif_line_session">جلسه: %1$s • دانلود %2$s • آپلود %3$s</string>
@@ -266,6 +267,8 @@
     <string name="backup_desc">کانتینر رمزدار (AES-256-GCM). رمز را نگه دار؛ بازیابی نمی‌شود.</string>
     <string name="backup_export">خروجی پشتیبان (کپی)</string>
     <string name="backup_import">ورود پشتیبان (چسباندن)</string>
+    <string name="backup_import_file">ورود پشتیبان (فایل)</string>
+    <string name="backup_cancelled">خروجی پشتیبان لغو شد</string>
     <string name="backup_password_hint">رمز پشتیبان (حداقل 10 حرف)</string>
     <string name="backup_paste_hint">متن پشتیبان را بچسبان</string>
     <string name="backup_exported">پشتیبان رمزنگاری‌شده کپی شد.</string>

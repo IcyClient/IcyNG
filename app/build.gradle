@@ -6,8 +6,8 @@ android {
         applicationId 'com.ali.icyng'
         minSdk 24
         targetSdk 36
-        versionCode 59
-        versionName '2.56'
+        versionCode 60
+        versionName '2.57'
         // universal APK: all ABIs from libv2ray.aar (arm64-v8a, armeabi-v7a, x86_64, x86)
     }
     buildTypes {

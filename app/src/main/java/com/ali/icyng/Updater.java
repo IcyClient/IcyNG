@@ -66,13 +66,22 @@ public final class Updater {
         return tag.matches("[A-Za-z0-9._+-]+") ? tag : "";
     }
 
-    /** Newest tag from releases.atom (includes pre-releases). */
+    /** Highest-version tag from releases.atom (includes
+     *  pre-releases). Feed order is by updated time, so an
+     *  edited old release must not shadow a newer version
+     *  (audit v2.56). */
     public static String tagFromAtom(String xml) {
         if (xml == null) return "";
         java.util.regex.Matcher m = java.util.regex.Pattern
                 .compile("/releases/tag/([A-Za-z0-9._+-]+)")
                 .matcher(xml);
-        return m.find() ? m.group(1) : "";
+        String best = "";
+        while (m.find()) {
+            String t = m.group(1);
+            if (best.isEmpty()
+                    || compareVersions(t, best) > 0) best = t;
+        }
+        return best;
     }
 
     /** Assets from the expanded_assets HTML fragment. */
@@ -88,6 +97,10 @@ public final class Updater {
                 new java.util.LinkedHashSet<>();
         while (m.find()) {
             String path = m.group(1);
+            // Only this tag's assets: a fragment mentioning
+            // another release must not offer its APK.
+            if (tag != null && !tag.isEmpty() && !path.contains(
+                    "/releases/download/" + tag + "/")) continue;
             if (!seen.add(path)) continue;
             Asset a = new Asset();
             a.url = "https://github.com" + path;
@@ -134,6 +147,37 @@ public final class Updater {
         boolean aPre = a != null && a.contains("-");
         boolean bPre = b != null && b.contains("-");
         if (aPre != bPre) return aPre ? -1 : 1; // release > prerelease
+        if (aPre) {
+            // beta2 < beta10, alpha < beta < rc (audit v2.56:
+            // equal suffixes hid newer pre-releases).
+            return comparePreSuffix(preSuffix(a), preSuffix(b));
+        }
+        return 0;
+    }
+
+    static String preSuffix(String v) {
+        if (v == null) return "";
+        int d = v.indexOf('-');
+        return d < 0 ? "" : v.substring(d + 1)
+                .toLowerCase(Locale.ROOT);
+    }
+
+    static int comparePreSuffix(String a, String b) {
+        String[] pa = a.split("[.-]"), pb = b.split("[.-]");
+        for (int i = 0; i < Math.max(pa.length, pb.length); i++) {
+            String x = i < pa.length ? pa[i] : "";
+            String y = i < pb.length ? pb[i] : "";
+            // Split alpha head / numeric tail: beta10 > beta2.
+            String xa = x.replaceAll("[0-9]+$", "");
+            String ya = y.replaceAll("[0-9]+$", "");
+            int c = xa.compareTo(ya);
+            if (c != 0) return c < 0 ? -1 : 1;
+            int xn = Profile.parseInt(
+                    x.substring(xa.length()));
+            int yn = Profile.parseInt(
+                    y.substring(ya.length()));
+            if (xn != yn) return Integer.compare(xn, yn);
+        }
         return 0;
     }
 
@@ -399,10 +443,10 @@ public final class Updater {
         Health.SocksHttpResponse assets = fetchMaybeSocks(
                 expandedAssetsUrl(tag), headers, timeoutMs,
                 2 * 1024 * 1024);
-        if (assets.status == 200) {
-            rel.assets.addAll(parseExpandedAssets(
-                    new String(assets.body, "UTF-8"), tag));
-        }
+        if (assets.status != 200) throw new Exception(
+                "GitHub HTTP " + assets.status);
+        rel.assets.addAll(parseExpandedAssets(
+                new String(assets.body, "UTF-8"), tag));
         return rel;
     }
 
@@ -450,6 +494,7 @@ public final class Updater {
             final boolean[] cancelled = {false};
             File tmp = new File(dest.getAbsolutePath() + ".part");
             Health.SocksHttpResponse head;
+            try {
             int port = sessionSocksPort;
             try (FileOutputStream out = new FileOutputStream(tmp)) {
                 Health.SocksBodySink sink = (buf, off, len) -> {
@@ -518,6 +563,12 @@ public final class Updater {
                         c.disconnect();
                     }
                 }
+            }
+            } catch (Health.SinkStopped e) {
+                tmp.delete();
+                throw new Exception(cancelled[0] ? "cancelled"
+                        : tooLarge[0] ? "download too large"
+                        : "download stopped");
             }
             String next = githubRedirect(cur, head.status,
                     head.header("location"));

@@ -169,9 +169,11 @@ public final class Health {
      */
     public static Decision decide(int consecutiveFailures, int maxRetries,
                                   boolean autoReconnect) {
-        if (!autoReconnect) return Decision.GIVE_UP;
-        if (consecutiveFailures <= maxRetries) return Decision.RECONNECT_SAME;
-        return Decision.GIVE_UP;
+        // Owner v2.57: a config never auto-disconnects. Keep
+        // reconnecting the SAME profile (backoff caps the rate)
+        // until it connects or the user stops it; the retry
+        // count no longer ends the session.
+        return Decision.RECONNECT_SAME;
     }
 
     
@@ -470,8 +472,9 @@ public final class Health {
         if (coreRunning && consecutiveSocksFailures < 3) {
             return WatchdogAction.NONE;
         }
-        return autoReconnect ? WatchdogAction.RESTART
-                : WatchdogAction.STOP_ERROR;
+        // Owner v2.57: never auto-disconnect; restart instead
+        // of stopping with an error.
+        return WatchdogAction.RESTART;
     }
 
     /** Geo asset usable at connect time: present, non-empty,
@@ -919,6 +922,13 @@ public final class Health {
         }
     }
 
+    /** Sink asked to stop (cancel/cap): abort now, never
+     *  drain the rest of the body (audit v2.56). */
+    public static final class SinkStopped
+            extends java.io.IOException {
+        public SinkStopped() { super("sink stopped"); }
+    }
+
     public interface SocksBodySink {
         /** Return false to abort (cancel / cap exceeded). */
         boolean write(byte[] buf, int off, int len) throws Exception;
@@ -951,7 +961,9 @@ public final class Health {
                 new java.io.ByteArrayOutputStream();
         final int cap = Math.max(0, maxBodyBytes);
         final boolean[] overflow = {false};
-        SocksHttpResponse head = streamViaSocks(socksPort, user,
+        SocksHttpResponse head;
+        try {
+        head = streamViaSocks(socksPort, user,
                 pass, url, headers, timeoutMs, holder,
                 (buf, off, len) -> {
                     // Overflow is an error, never a silent
@@ -964,6 +976,11 @@ public final class Health {
                     body.write(buf, off, len);
                     return true;
                 });
+        } catch (SinkStopped e) {
+            if (!overflow[0]) throw e;
+            throw new java.io.IOException(
+                    "response body too large (>" + cap + " bytes)");
+        }
         if (overflow[0]) throw new java.io.IOException(
                 "response body too large (>" + cap + " bytes)");
         return new SocksHttpResponse(head.status, head.headers,
@@ -1133,7 +1150,11 @@ public final class Health {
             if (interim >= 5) throw new java.io.IOException(
                     "too many interim responses");
             }
-            if (sink != null && status != 204 && status != 304) {
+            // Redirect bodies are never consumed: a large 3xx
+            // body must not overflow the sink and kill the
+            // redirect itself (audit v2.56).
+            if (sink != null && status != 204 && status != 304
+                    && !(status >= 300 && status < 400)) {
                 byte[] buf = new byte[32768];
                 if (chunked) {
                     boolean go = true;
@@ -1163,9 +1184,8 @@ public final class Health {
                                         "chunk eof");
                             }
                             left -= r;
-                            if (go && !sink.write(buf, 0, r)) {
-                                go = false;
-                            }
+                            if (!sink.write(buf, 0, r))
+                                throw new SinkStopped();
                         }
                         readLine(in); // chunk CRLF
                     }
@@ -1177,7 +1197,8 @@ public final class Health {
                                 buf.length, remaining));
                         if (r < 0) break;
                         remaining -= r;
-                        if (!sink.write(buf, 0, r)) break;
+                        if (!sink.write(buf, 0, r))
+                            throw new SinkStopped();
                     }
                     if (contentLength >= 0 && remaining > 0) {
                         throw new java.io.EOFException(

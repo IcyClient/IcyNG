@@ -232,7 +232,7 @@ public class Subscription {
 
     // ------------------------------------------------------------ user edit
 
-    public static final String DEFAULT_USER_AGENT = "IcyNG/2.42";
+    public static final String DEFAULT_USER_AGENT = "IcyNG/2.57";
 
     /** Request headers for fetching: default/custom UA plus user
      *  headers. CRLF/header-injection and hop-by-hop headers are
@@ -396,6 +396,9 @@ public class Subscription {
     public static final class MergeResult {
         public final List<Profile> profiles = new ArrayList<>();
         public int added = 0, removed = 0, kept = 0, duplicates = 0, capped = 0;
+        /** Fresh body was non-empty but the user filter removed
+         *  everything: owned profiles were kept, not deleted. */
+        public boolean filterEmptied = false;
         public String selectedId = "";
     }
 
@@ -422,8 +425,16 @@ public class Subscription {
                                     List<Profile> fresh, String selectedId,
                                     boolean keepMissing) {
         Health.PING_EPOCH.incrementAndGet(); // refresh clears ping
+        int freshBeforeFilter = fresh == null ? 0 : fresh.size();
         fresh = sub.applyEditToFresh(fresh);
+        // A mistyped include-filter emptying a valid body must
+        // not delete every owned profile (audit v2.56): keep
+        // them and flag it so the UI can warn honestly.
+        boolean filterEmptied = freshBeforeFilter > 0
+                && fresh.isEmpty();
+        if (filterEmptied) keepMissing = true;
         MergeResult r = new MergeResult();
+        r.filterEmptied = filterEmptied;
         r.selectedId = selectedId == null ? "" : selectedId;
         Map<String, Profile> freshById = new LinkedHashMap<>();
         for (Profile p : fresh) {

@@ -753,11 +753,11 @@ public class V242LifecycleTest {
                 AetherEngine.ScanSession.probeTimeoutMs(false) == 1_200
                 && AetherEngine.ScanSession.probeTimeoutMs(true) == 2_500);
         check("scan-cadence",
-                AetherEngine.ScanSession.PROBE_INTERVAL_MS == 50
+                AetherEngine.ScanSession.PROBE_INTERVAL_MS == 25
                 && AetherEngine.ScanSession.SETTLE_MS == 1_000);
         check("scan-backoff",
-                AetherEngine.ScanSession.backoffMs(1) == 100
-                && AetherEngine.ScanSession.backoffMs(99) == 500);
+                AetherEngine.ScanSession.backoffMs(1) == 50
+                && AetherEngine.ScanSession.backoffMs(99) == 200);
         AetherEngine.ScanSession ss = new AetherEngine.ScanSession(300);
         ss.record("1.1.1.1:443", 200);
         check("scan-first-healthy-enough", ss.enoughCandidates(1));

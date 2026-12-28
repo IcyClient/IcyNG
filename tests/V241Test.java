@@ -76,7 +76,7 @@ public class V241Test {
             && !Health.switchOnTap(true,false,"a","a")
             && !Health.switchOnTap(false,false,"a","b"));
         // scan speed budgets (owner: much faster, best ping not first)
-        check("scan-probe-interval", AetherEngine.ScanSession.PROBE_INTERVAL_MS==50);
+        check("scan-probe-interval", AetherEngine.ScanSession.PROBE_INTERVAL_MS==25);
         check("scan-probe-timeout", AetherEngine.ScanSession.probeTimeoutMs(false)==1200
             && AetherEngine.ScanSession.probeTimeoutMs(true)==2500);
         check("scan-settle", AetherEngine.ScanSession.SETTLE_MS==1000);

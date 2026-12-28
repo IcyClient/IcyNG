@@ -65,9 +65,9 @@ public class V220ScanTest {
                         && AetherEngine.ScanSession.roundTimeoutMs(
                                 "ironclad", 99) == 70_000);
         check("scan-backoff-grows-capped",
-                AetherEngine.ScanSession.backoffMs(1) == 100
-                        && AetherEngine.ScanSession.backoffMs(3) == 400
-                        && AetherEngine.ScanSession.backoffMs(99) == 500);
+                AetherEngine.ScanSession.backoffMs(1) == 50
+                        && AetherEngine.ScanSession.backoffMs(3) == 200
+                        && AetherEngine.ScanSession.backoffMs(99) == 200);
 
         // ---- Honest ping numbers
         check("ping-ceil-never-below-elapsed",

@@ -379,9 +379,11 @@ public class MainActivity extends Activity {
     }
 
     void requestNotifPermission() {
+        if (store.getBool("notifPermAsked", false)) return;
         if (android.os.Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                         != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            store.setBool("notifPermAsked", true);
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 177);
         }
     }
@@ -1630,14 +1632,13 @@ public class MainActivity extends Activity {
                 // gave an IP but no place, say unknown honestly
                 // instead of implying the chosen country (v2.47).
                 setTextIfChanged(exitView, IcyVpnService.exitIp.isEmpty() ? "—"
-                        : IcyVpnService.exitIp
-                                + (IcyVpnService.exitCity.isEmpty()
-                                        && IcyVpnService.exitCountry.isEmpty()
-                                        ? " (" + getString(R.string.unknown) + ")"
-                                        : " ("
-                                        + (IcyVpnService.exitCity.isEmpty()
-                                                ? "" : IcyVpnService.exitCity + ", ")
-                                        + IcyVpnService.exitCountry + ")"));
+                        : (IcyVpnService.exitCity.isEmpty()
+                                && IcyVpnService.exitCountry.isEmpty()
+                                ? IcyVpnService.exitIp + " ("
+                                        + getString(R.string.unknown) + ")"
+                                : ExitInfo.display(IcyVpnService.exitIp,
+                                        IcyVpnService.exitCity,
+                                        IcyVpnService.exitCountry)));
             }
         }
     }
@@ -1829,15 +1830,12 @@ public class MainActivity extends Activity {
                         : getString(R.string.backup_failed, "write")));
             }).start();
         } else if (req == 81) {
-            // User cancelled the file picker: clipboard fallback with
-            // sensitive flag + size cap, never a crash (audit v2.27).
-            String env = pendingBackupEnv;
+            // User cancelled the file picker: cancel means
+            // cancel. The sensitive envelope is dropped, never
+            // copied to the clipboard (audit v2.56).
             pendingBackupEnv = null;
             backupExportInFlight.set(false);
-            if (env != null) {
-                copySensitive(env);
-                toast(getString(R.string.backup_exported));
-            }
+            toast(getString(R.string.backup_cancelled));
         } else if (req == 82 && res == RESULT_OK && data != null
                 && data.getData() != null) {
             final android.net.Uri uri = data.getData();
@@ -4714,7 +4712,7 @@ public class MainActivity extends Activity {
                                 "innerHop","wiw_inner","mim_inner","gool_peer",
                                 "gool_inner","peer","endpoint"})
                             tmp.params.remove(k);
-                        tmp.params.put("scan_fresh", "1");
+                        tmp.manualScan = true; // transient, never saved
                         java.util.concurrent.atomic.AtomicReference<String>
                                 ep = new java.util.concurrent.atomic
                                         .AtomicReference<>("");
@@ -6069,6 +6067,14 @@ public class MainActivity extends Activity {
                     || existing.url.equals(sub.url)) sub = existing;
         }
         final Subscription target = sub;
+        // Validate before persisting: an invalid/http link must
+        // not leave an empty auto-updating subscription behind.
+        String urlErr = Subscription.validateUrl(target.url,
+                target.allowInsecureHttp);
+        if (!urlErr.isEmpty()) {
+            toast(getString(R.string.sub_fetch_failed, urlErr));
+            return;
+        }
         boolean known = false;
         for (Subscription e : store.loadSubscriptions())
             if (e.id.equals(target.id)) known = true;
@@ -6089,7 +6095,10 @@ public class MainActivity extends Activity {
                     if (selected == null && !profiles.isEmpty()
                             && store.getSelectedId().isEmpty())
                         selected = profiles.get(0);
-                    toast(getString(R.string.stations_arrived, fmtNum(merged.added + merged.kept)));
+                    toast(getString(R.string.stations_arrived,
+                            fmtNum(merged.added)));
+                    if (merged.filterEmptied) toast(getString(
+                            R.string.sub_filter_emptied));
                     buildShell();
                 });
             } catch (Exception e) {
@@ -6770,8 +6779,11 @@ public class MainActivity extends Activity {
     void showUpdateDialog(Updater.Release rel, Updater.Asset asset) {
         String message = asset.name + "\n" + asset.url
                 + (asset.digest.isEmpty() ? "" : "\nSHA-256: " + asset.digest)
-                + "\n" + (rel.notes == null ? "" : rel.notes)
-                + "\n" + getString(R.string.update_size, fmtBytes(asset.size));
+                + (rel.notes == null || rel.notes.trim().isEmpty()
+                        ? "" : "\n" + rel.notes)
+                + (asset.size > 0 ? "\n" + getString(
+                        R.string.update_size, fmtBytes(asset.size))
+                        : "");
         confirmSheet(getString(R.string.update_available, rel.tag), message,
                 getString(R.string.update_download), () -> openUpdatePage(asset));
     }
@@ -7919,7 +7931,7 @@ public class MainActivity extends Activity {
                                     }
                                 }).start())));
         c.addView(imp);
-        Button impFile = btn(getString(R.string.backup_import),
+        Button impFile = btn(getString(R.string.backup_import_file),
                 P.surface2, P.teal);
         impFile.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);

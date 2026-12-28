@@ -63,6 +63,11 @@ public class Profile {
         return pingMs != -2 ? "real" : "tcp";
     }
     public final LinkedHashMap<String, String> params = new LinkedHashMap<>();
+    /** Transient manual-scan permission (v2.57): set only by the
+     *  in-app manual scan button on a throwaway profile copy.
+     *  Never serialized, never imported: a scan_fresh=1 param in
+     *  a shared link/backup must not enable auto-scan on connect. */
+    public transient boolean manualScan = false;
 
     public String param(String key) { String v = params.get(key); return v == null ? "" : v; }
     public String param(String key, String def) {
@@ -455,6 +460,20 @@ public class Profile {
         }
         return removed;
     }
+    /** scan_fresh is never a stored/imported permission (v2.57):
+     *  manual scan uses the transient manualScan flag only. */
+    public static boolean isScanFreshKey(String key) {
+        return key != null && key.trim().toLowerCase(Locale.ROOT)
+                .replace('-', '_').equals("scan_fresh");
+    }
+    public boolean stripScanFresh() {
+        boolean removed = false;
+        java.util.Iterator<String> it = params.keySet().iterator();
+        while (it.hasNext()) {
+            if (isScanFreshKey(it.next())) { it.remove(); removed = true; }
+        }
+        return removed;
+    }
     public boolean userAllowInsecure() {
         return AetherEngine.truthy(param("user_allow_insecure"));
     }
@@ -629,6 +648,7 @@ public class Profile {
         if (result != null) {
             boolean stripped = result.stripUserAllowInsecure();
             stripped |= result.stripUserDnsOutside();
+            stripped |= result.stripScanFresh();
             if (stripped) {
                 result.rawLink = scrubUserAllowFromLink(result.rawLink);
                 result.refreshId();
@@ -1731,7 +1751,8 @@ public class Profile {
             boolean first = true;
             for (Map.Entry<String, String> e : params.entrySet()) {
                 if (isUserAllowInsecureKey(e.getKey())
-                        || isUserDnsOutsideKey(e.getKey())) continue;
+                        || isUserDnsOutsideKey(e.getKey())
+                        || isScanFreshKey(e.getKey())) continue;
                 if (!first) sb.append('&');
                 first = false;
                 sb.append(pctEncode(e.getKey())).append('=').append(pctEncode(e.getValue()));

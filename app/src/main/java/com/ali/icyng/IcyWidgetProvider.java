@@ -208,9 +208,10 @@ public class IcyWidgetProvider extends AppWidgetProvider {
             speedLine = ctx.getString(R.string.app_name);
         }
         rv.setTextViewText(R.id.widget_speed, speedLine);
-        String exitLine = running && !IcyVpnService.exitIp.isEmpty()
-                ? IcyVpnService.exitIp + (IcyVpnService.exitCountry.isEmpty()
-                        ? "" : " (" + IcyVpnService.exitCountry + ")")
+        String exitLine = running
+                ? ExitInfo.display(IcyVpnService.exitIp,
+                        IcyVpnService.exitCity,
+                        IcyVpnService.exitCountry)
                 : "";
         rv.setTextViewText(R.id.widget_exit, exitLine);
 

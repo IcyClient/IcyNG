@@ -24,13 +24,22 @@ public final class ExitInfo {
         /** "1.2.3.4 (New York, US)" / "(US)" / just the IP. The
          *  city is measured after connecting, never promised. */
         public String display() {
-            if (ip.isEmpty()) return "";
-            String place = city.isEmpty() ? country
-                    : country.isEmpty() ? city : city + ", " + country;
-            return place.isEmpty() ? ip : ip + " (" + place + ")";
+            return ExitInfo.display(ip, city, country);
         }
         // No merge(): fields from two responses can describe two
         // different exits; only one response is ever displayed.
+    }
+
+    /** Complete exit line shared by Home and widget: IP plus
+     *  city/country, no dangling comma when one is missing. */
+    public static String display(String ip, String city,
+                                 String country) {
+        if (ip == null || ip.isEmpty()) return "";
+        String ci = city == null ? "" : city.trim();
+        String co = country == null ? "" : country.trim();
+        String place = ci.isEmpty() ? co
+                : co.isEmpty() ? ci : ci + ", " + co;
+        return place.isEmpty() ? ip : ip + " (" + place + ")";
     }
 
     /** Parse a check-service response body (trace text or JSON). */

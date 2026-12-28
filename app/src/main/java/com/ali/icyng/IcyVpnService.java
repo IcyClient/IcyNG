@@ -1129,7 +1129,7 @@ public class IcyVpnService extends VpnService {
                     if ("NO_ENDPOINT_SAVED".equals(e.getMessage())) {
                         // Suggest the manual scan; never replace
                         // the endpoint silently (owner v2.56).
-                        return getString(
+                        return "NR:" + getString(
                                 R.string.ae_no_endpoint_manual);
                     }
                     throw e;
@@ -1840,6 +1840,8 @@ public class IcyVpnService extends VpnService {
                     infoUrl =
                         "https://www.cloudflare.com/cdn-cgi/trace";
                 }
+                boolean customInfoUrl = !infoUrl.equals(
+                        "https://www.cloudflare.com/cdn-cgi/trace");
                 Health.HttpsResult r = Health.httpsGetViaSocks(
                         socksPort, user, pass, infoUrl, 10000);
                 ExitInfo.Result info = r.status == 200
@@ -1849,6 +1851,9 @@ public class IcyVpnService extends VpnService {
                 // (country selection is country-level only; the
                 // real city is shown, never promised).
                 try {
+                    // Custom connInfoUrl is the user's chosen
+                    // source: no extra third party (audit v2.56).
+                    if (!customInfoUrl) {
                     Health.HttpsResult r2 = Health.httpsGetViaSocks(
                             socksPort, user, pass,
                             "https://ipapi.co/json/", 10000);
@@ -1856,12 +1861,14 @@ public class IcyVpnService extends VpnService {
                             ? ExitInfo.parse(r2.body)
                             : ExitInfo.parse("");
                     if (second.hasIp()) info = second;
+                    }
                 } catch (Exception ignored) { /* trace result stands */ }
                 if (info.hasIp() && running && gen == generation.get()) {
                     exitIp = info.ip;
                     exitCountry = info.country;
                     exitCity = info.city;
                     updateNotification();
+                    refreshSurfaces(); // widget exit line now
                 }
             } catch (Exception ignored) { /* stays unknown, never faked */ }
         }).start();
