@@ -4,127 +4,82 @@
 
 **English** · [فارسی](#فارسی)
 
-IcyNG is an original, open-source Android VPN client with a PattNG/PattN
-feature scope and its own blue-and-black identity: config list grouped
-by subscription, one-tap connect, live stats, Persian-first RTL with
-full English LTR. Original code and icons; nothing copied from PattNG.
+IcyNG is an original, open-source Android VPN client with its own blue-and-black identity: config list grouped by subscription, one-tap connect, live stats, Persian-first RTL with full English LTR. Original code and icons.
 
-No configuration or subscription is embedded in the app: you import
-your own configs/subscriptions at runtime, and they never leave your
-device except to connect to the servers you chose.
+No configuration or subscription is embedded in the app: you import your own configs/subscriptions at runtime, and they never leave your device except to connect to the servers you chose.
 
 ## Features
 
-- Protocols: VMess, VLESS, Shadowsocks, SOCKS, HTTP, Trojan,
-  WireGuard, Hysteria2, MASQUE (Xray core); TUIC, AnyTLS, NaiveProxy,
-  ShadowTLS (sing-box core, as in PattN); Aether profiles with
-  Psiphon inside/outside/only
-- Add via QR, clipboard, local file, policy group, proxy chain, or
-  field-by-field manual editor; Aether editor with all fields
-- Config list grouped by subscription/Default with counter, type,
-  address and real-delay ping; search, sort, test all, cleanup
-- Subscriptions: update/test/sort, quota, expiry, support link,
-  announce display
-- Routing: custom rules, Iran bypass, block ads, IPv6, per-app
-  proxy, single DNS (plain/DoH/TCP), fragment, MTU, proxy-only,
-  LAN allow, block QUIC, kill switch
-- Encrypted backup/restore; geo data update with SHA-256 verify and
-  rollback; live log with explicit error stage
-- Exit IP/country shown only as reported by the check service;
-  MASQUE/WARP anycast exit country is never promised
-- Simple update check in About (opens the release page in the
-  browser; the app never installs APKs itself)
-- Widget, QS tile and notification with connect/disconnect/restart
-- Persian (RTL) + English (LTR); light/dark/system appearance
-- Feature scope: see [FEATURE-MATRIX.md](FEATURE-MATRIX.md) — only
-  PattNG/PattN features; everything else was deleted, not hidden
+- Protocols: VMess, VLESS, Shadowsocks, SOCKS, HTTP, Trojan, WireGuard, Hysteria2, MASQUE (Xray core); TUIC, AnyTLS, NaiveProxy, ShadowTLS (sing-box core); Aether profiles with WireGuard / MASQUE / WARP-in-WARP transports (CluvexStudio Aether core, see [docs/AETHER.md](docs/AETHER.md))
+- Import: single links (vmess://, vless://, ss://, trojan://, wireguard://, hysteria2://, tuic://, anytls://, naive://, shadowtls://, aether://), subscription URLs (incl. auto-detect, headers), QR scan, file import, clipboard
+- One-tap connect, live up/down speed + session traffic, ping test (TCP / real-delay), TCP + UDP latency
+- Routing rules, DNS settings, mux/fragment, sniffing, IPv6, allow-insecure, uTLS fingerprint
+- Fragmentation profiles (TLS fragmentation / TCP segmentation, custom chunk sizes, delays, SNI split)
+- Per-app proxy, LAN sharing, socks/http inbound ports, fake-DNS, domain strategy, custom outbound JSON
+- Night mode, custom theme color, QR share, rename / remark, multi-select delete, config backup & restore
+- Persian (RTL) and English (LTR), both complete
 
-## Install (APK)
+## Aether core
 
-Download the arm64-v8a APK (most modern 64-bit phones) or the
-universal APK from the [Releases](../../releases) page and open it on
-your phone. Minimum Android 7.0 (API 24). Then import your own
-subscription/config inside the app.
+Aether profiles are supported through the CluvexStudio Aether core (WireGuard / MASQUE / WARP-in-WARP transports). The Aether core binary is not committed to this repository: `scripts/fetch-aether.sh` (Linux/macOS) or `scripts/fetch-aether.ps1` (Windows) downloads it at build time. See [docs/AETHER.md](docs/AETHER.md) for details.
 
-## Build from source
+## Install
 
-The source package root is `source/`; run every build command from
-inside that directory (the folder containing `fetch-cores.sh`,
-`build-manual.sh` and `app/`).
+Download the APK from [Releases](https://github.com/fittxni/IcyNG/releases) and install it (allow install from unknown sources if Android asks). Then import your own configs/subscriptions. No config is included in the app.
 
-Requirements: JDK 17, Android SDK (platform 36, build-tools 36).
+## Build
+
+Run Gradle from the repository root (the folder containing `gradlew`):
 
 ```bash
-# 1) Fetch the cores + ZXing (pinned, SHA-256 verified):
-bash fetch-cores.sh
-#    - ZXing core 3.5.3 -> app/libs/zxing-core.jar
-#    (see CREDITS.md / NOTICES.md for versions + SHA-256):
-#    - patterniha AndroidLibXrayLite v26.12.27 -> app/libs/libv2ray.aar
-#    - CluvexStudio Aether v2.5.0 Android tarball -> extract per-ABI
-#      libaether.so / libpsiphon.so into
-#      app/src/main/jniLibs/<abi>/ (no x86 build exists upstream)
-#    - SagerNet sing-box v1.14.11 official Android tarballs -> per-ABI
-#      libsingbox.so into app/src/main/jniLibs/<abi>/
-# 2) Build with Gradle (normal path):
-./gradlew assembleRelease
+./gradlew :app:assembleDebug
 ```
 
-`build-manual.sh` is an offline fallback that builds with SDK
-build-tools directly; it expects your own signing keystore outside
-the repo (see `.gitignore` — never commit a keystore).
+`scripts/fetch-aether.sh` (Linux/macOS) or `scripts/fetch-aether.ps1` (Windows) fetches the CluvexStudio Aether core binary, which is not committed to this repo. See [docs/BUILDING.md](docs/BUILDING.md) for details.
 
-Tests (synthetic configs only): `tests/run-tests.sh`
+## License
 
-## License & credits
-
-IcyNG's own code is licensed under the **GNU GPL-3.0** — see
-[LICENSE](LICENSE). Third-party cores/libraries keep their own
-licenses and are credited in [CREDITS.md](CREDITS.md),
-[NOTICES.md](NOTICES.md) and [NOTICE](NOTICE).
+GPL-3.0 — see [LICENSE](LICENSE). Bundled cores keep their own licenses: Xray-core (MPL-2.0), sing-box (GPL-3.0), Aether (MIT); see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ---
 
 ## فارسی
 
-IcyNG یک کلاینت VPN اندرویدی اوپن‌سورس با دامنه قابلیت‌های
-PattNG/PattN و هویت اختصاصی آبی و مشکی است: لیست کانفیگ گروه‌بندی‌شده
-بر اساس اشتراک، اتصال با یک ضربه، آمار زنده، فارسی راست‌به‌چپ و
-انگلیسی چپ‌به‌راست. کد و آیکن‌ها اصیل‌اند و از PattNG کپی نشده‌اند.
+[English](#icyng) · **فارسی**
 
-هیچ کانفیگ یا اشتراکی داخل برنامه نیست؛ کانفیگ و اشتراک خودتان را
-داخل برنامه وارد می‌کنید.
+IcyNG یک کلاینت VPN اندرویدی متن‌باز و اورجینال با هویت آبی-مشکی خودش است: لیست کانفیگ گروه‌بندی‌شده بر اساس اشتراک، اتصال با یک ضربه، آمار زنده، فارسی راست‌به‌چپ و انگلیسی کامل چپ‌به‌راست. کد و آیکون‌ها اورجینال هستند.
 
-### قابلیت‌ها
+هیچ کانفیگ یا اشتراکی داخل اپ جاسازی نشده است: کانفیگ‌ها و اشتراک‌های خودتان را وارد می‌کنید و آن‌ها از دستگاه‌تان خارج نمی‌شوند مگر برای اتصال به سرورهایی که خودتان انتخاب کرده‌اید.
 
-- پروتکل‌ها: VMess، ‏VLESS، ‏Shadowsocks، ‏SOCKS، ‏HTTP، ‏Trojan،
-  ‏WireGuard، ‏Hysteria2، ‏MASQUE (هسته Xray)؛ ‏TUIC، ‏AnyTLS،
-  ‏NaiveProxy، ‏ShadowTLS (هسته sing-box، مثل PattN)؛ پروفایل‌های
-  Aether با Psiphon داخل/بیرون/فقط
-- افزودن با QR، کلیپ‌بورد، فایل محلی، گروه سیاست، زنجیره پروکسی یا
-  ویرایشگر دستی فیلدبه‌فیلد؛ ویرایشگر Aether با همه فیلدها
-- لیست کانفیگ گروه‌بندی‌شده اشتراک/پیش‌فرض با شمارنده، نوع، آدرس و
-  پینگ واقعی؛ جستجو، مرتب‌سازی، تست همه، پاک‌سازی
-- اشتراک‌ها: به‌روزرسانی/تست/مرتب‌سازی، سهمیه، انقضا، لینک
-  پشتیبانی و نمایش اعلان
-- مسیریابی: قوانین سفارشی، دورزدن ایران، مسدودکردن تبلیغات،
-  ‏IPv6، پروکسی هر برنامه، DNS تکی (plain/DoH/TCP)، ‏fragment،
-  ‏MTU، فقط پروکسی، اجازه LAN، مسدودکردن QUIC، کلید قطع اضطراری
-- پشتیبان/بازیابی رمزگذاری‌شده؛ به‌روزرسانی داده geo با بررسی
-  SHA-256 و بازگشت؛ گزارش زنده با مرحله دقیق خطا
-- IP/کشور خروجی فقط همان‌طور که سرویس بررسی گزارش می‌دهد؛ کشور
-  خروجی MASQUE/WARP ‏(anycast) هرگز تضمین نمی‌شود
-- بررسی ساده به‌روزرسانی در «درباره» (صفحه انتشار در مرورگر باز
-  می‌شود؛ برنامه خودش APK نصب نمی‌کند)
-- ویجت، کاشی تنظیمات سریع و نوتیفیکیشن با اتصال/قطع/ری‌استارت
-- فارسی و انگلیسی کامل؛ ظاهر روشن/تیره/سیستم
+### امکانات
+
+- پروتکل‌ها: VMess، VLESS، Shadowsocks، SOCKS، HTTP، Trojan، WireGuard، Hysteria2، MASQUE (هسته Xray)؛ TUIC، AnyTLS، NaiveProxy، ShadowTLS (هسته sing-box)؛ پروفایل‌های Aether با ترابردهای WireGuard / MASQUE / WARP-in-WARP (هسته Aether از CluvexStudio، نگاه کنید به [docs/AETHER.md](docs/AETHER.md))
+- وارد کردن: لینک تکی (vmess://، vless://، ss://، trojan://، wireguard://، hysteria2://، tuic://، anytls://، naive://، shadowtls://، aether://)، لینک اشتراک (تشخیص خودکار، هدرها)، اسکن QR، وارد کردن از فایل، کلیپ‌بورد
+- اتصال با یک ضربه، سرعت زنده آپلود/دانلود و ترافیک نشست، تست پینگ (TCP / تأخیر واقعی)، تأخیر TCP + UDP
+- قوانین مسیریابی، تنظیمات DNS، mux/fragment، sniffing، IPv6، allow-insecure، اثر انگشت uTLS
+- پروفایل‌های fragmentation (تکه‌تکه‌سازی TLS / بخش‌بندی TCP، اندازه قطعه دلخواه، تأخیرها، تقسیم SNI)
+- پروکسی به‌ازای هر اپ، اشتراک‌گذاری LAN، پورت‌های ورودی socks/http، fake-DNS، استراتژی دامنه، JSON خروجی دلخواه
+- حالت شب، رنگ تم دلخواه، اشتراک‌گذاری QR، تغییر نام / یادداشت، حذف چندتایی، پشتیبان‌گیری و بازیابی کانفیگ
+- فارسی (راست‌به‌چپ) و انگلیسی (چپ‌به‌راست)، هر دو کامل
+
+### هسته Aether
+
+پروفایل‌های Aether از طریق هسته Aether از CluvexStudio پشتیبانی می‌شوند (ترابردهای WireGuard / MASQUE / WARP-in-WARP). باینری هسته Aether در این مخزن قرار ندارد: اسکریپت `scripts/fetch-aether.sh` (لینوکس/مک) یا `scripts/fetch-aether.ps1` (ویندوز) آن را هنگام بیلد دانلود می‌کند. برای جزئیات نگاه کنید به [docs/AETHER.md](docs/AETHER.md).
 
 ### نصب
 
-از صفحه [Releases](../../releases) فایل arm64-v8a (بیشتر گوشی‌های
-۶۴بیتی) یا یونیورسال را دانلود و روی گوشی باز کنید. حداقل اندروید ۷.
+فایل APK را از [Releases](https://github.com/fittxni/IcyNG/releases) دانلود و نصب کنید (اگر اندروید پرسید، نصب از منابع ناشناخته را اجازه دهید). سپس کانفیگ‌ها و اشتراک‌های خودتان را وارد کنید. هیچ کانفیگی داخل اپ نیست.
 
-### لایسنس و تشکر
+### بیلد
 
-کد خود IcyNG تحت **GPL-3.0** منتشر می‌شود ([LICENSE](LICENSE)).
-هسته‌ها و کتابخانه‌های دیگران لایسنس خودشان را دارند و در
-[CREDITS.md](CREDITS.md) و [NOTICES.md](NOTICES.md) نام برده شده‌اند.
+Gradle را از ریشه مخزن (پوشه‌ای که `gradlew` در آن است) اجرا کنید:
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+اسکریپت `scripts/fetch-aether.sh` (لینوکس/مک) یا `scripts/fetch-aether.ps1` (ویندوز) باینری هسته Aether از CluvexStudio را دریافت می‌کند که در این مخزن قرار ندارد. برای جزئیات نگاه کنید به [docs/BUILDING.md](docs/BUILDING.md).
+
+### لایسنس
+
+GPL-3.0 — نگاه کنید به [LICENSE](LICENSE). هسته‌های همراه لایسنس خودشان را دارند: Xray-core (MPL-2.0)، sing-box (GPL-3.0)، Aether (MIT)؛ نگاه کنید به [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
