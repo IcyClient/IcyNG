@@ -1,0 +1,41 @@
+name: Extract IcyNG source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source archive into repository root
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/icyng-extract
+          mkdir -p /tmp/icyng-extract
+          unzip -q IcyNG-source-v2.46.zip -d /tmp/icyng-extract
+          SRC=/tmp/icyng-extract
+          if [ ! -d "$SRC/app" ] && [ ! -f "$SRC/settings.gradle" ] && [ ! -f "$SRC/settings.gradle.kts" ]; then
+            count=$(find "$SRC" -mindepth 1 -maxdepth 1 | wc -l)
+            if [ "$count" -eq 1 ]; then
+              only=$(find "$SRC" -mindepth 1 -maxdepth 1)
+              if [ -d "$only" ]; then
+                SRC="$only"
+              fi
+            fi
+          fi
+          echo "Extracted root: $SRC"
+          find "$SRC" -maxdepth 2 -print | sort
+          find "$SRC" \( -iname '*.jks' -o -iname '*.keystore' -o -iname 'key.properties' -o -iname 'local.properties' -o -iname '.env' -o -iname '*.p12' -o -iname '*.pfx' \) -type f -delete
+          rm -rf "$SRC/.git"
+          cp -a "$SRC"/. ./
+          rm -f IcyNG-source-v2.46.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Add IcyNG Android source v2.46"
+          git push
