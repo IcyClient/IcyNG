@@ -1,0 +1,34 @@
+name: Rename IcyNG v2.56 universal assets
+on:
+  push:
+    paths:
+      - '.github/workflows/rename-v256.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  rename:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rename universal assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/rename && cd /tmp/rename
+          gh release download v2.56 --repo "$GITHUB_REPOSITORY" --pattern 'IcyNG-v2.56.apk' --pattern 'IcyNG-v2.56.apk.sig'
+          sha256sum IcyNG-v2.56.apk IcyNG-v2.56.apk.sig
+          mv IcyNG-v2.56.apk IcyNG-v2.56-universal.apk
+          mv IcyNG-v2.56.apk.sig IcyNG-v2.56-universal.apk.sig
+          gh release upload v2.56 --repo "$GITHUB_REPOSITORY" --clobber IcyNG-v2.56-universal.apk IcyNG-v2.56-universal.apk.sig
+          gh release delete-asset v2.56 IcyNG-v2.56.apk --repo "$GITHUB_REPOSITORY" --yes
+          gh release delete-asset v2.56 IcyNG-v2.56.apk.sig --repo "$GITHUB_REPOSITORY" --yes
+          gh release view v2.56 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.digest // "")"'
+          cd "$GITHUB_WORKSPACE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -f .github/workflows/rename-v256.yml
+          git commit -m "Remove temporary rename workflow"
+          git push
