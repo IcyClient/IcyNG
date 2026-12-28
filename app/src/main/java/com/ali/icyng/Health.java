@@ -235,6 +235,18 @@ public final class Health {
      *  proxy-* outbound. False on null/empty or when only direct/chain
      *  tags are present — the stats loop logs that (throttled) instead
      *  of silently showing 0 speed forever. */
+    /** True when stats carry a direct outbound (direct-only reads
+     *  must still count direct traffic, audit v2.48). */
+    public static boolean statsHasDirectTag(String stats) {
+        if (stats == null) return false;
+        for (String part : stats.split(";")) {
+            String[] f = part.split(",");
+            if (f.length == 3 && "direct".equalsIgnoreCase(f[0].trim()))
+                return true;
+        }
+        return false;
+    }
+
     public static boolean statsHasProxyTag(String stats) {
         if (stats == null) return false;
         for (String part : stats.split(";")) {
@@ -508,6 +520,18 @@ public final class Health {
                                                int timeoutMs)
             throws java.io.IOException {
         java.net.Socket s = new java.net.Socket();
+        // Wall-clock deadline over connect+handshake (audit
+        // v2.51): SoTimeout is per-read, so a slow-drip SOCKS
+        // peer (one byte per read window) held probes/fetches
+        // far past their budget. Closing the socket at the
+        // deadline aborts whatever read is in flight.
+        Thread deadline = new Thread(() -> {
+            try { Thread.sleep(Math.max(1, timeoutMs)); }
+            catch (InterruptedException e) { return; }
+            try { s.close(); } catch (Exception ignored) {}
+        }, "socks-handshake-deadline");
+        deadline.setDaemon(true);
+        deadline.start();
         try {
             s.connect(new java.net.InetSocketAddress(
                     "127.0.0.1", socksPort), timeoutMs);
@@ -518,6 +542,8 @@ public final class Health {
         } catch (java.io.IOException | RuntimeException e) {
             try { s.close(); } catch (Exception ignored) {}
             throw e;
+        } finally {
+            deadline.interrupt();
         }
     }
 
@@ -549,7 +575,9 @@ public final class Health {
                 if (aver != 1 || astatus != 0) {
                     throw new java.io.IOException("socks: auth rejected");
                 }
-            } else if (method != 0) {
+            } else if (method != 0 || auth) {
+                // Auth downgrade refused: with credentials set a
+                // noauth answer means a squatter, not our core.
                 throw new java.io.IOException("socks: bad method " + method);
             }
             byte[] host = destHost.getBytes(
@@ -592,6 +620,82 @@ public final class Health {
         return buf;
     }
 
+    /** Bounded engine-log line (audit v2.52): BufferedReader
+     *  .readLine() allocates the whole line, so one endless
+     *  engine line OOMs the app. Keeps at most max chars and
+     *  discards the rest of the line; null only at EOF. */
+    public static String readBoundedLine(java.io.Reader in, int max)
+            throws java.io.IOException {
+        StringBuilder sb = new StringBuilder();
+        int c;
+        boolean any = false;
+        while ((c = in.read()) >= 0) {
+            any = true;
+            if (c == '\n') break;
+            if (c != '\r' && sb.length() < max) sb.append((char) c);
+        }
+        return any ? sb.toString() : null;
+    }
+
+    /** Chunked body with overflow-safe cap + in-loop deadline
+     *  (audit v2.52): buf.size()+size wrapped negative for a
+     *  near-Long.MAX chunk, and slow-drip inside one chunk
+     *  never hit the deadline check. */
+    public static byte[] readChunkedBody(java.io.InputStream in,
+            long deadlineMs, int maxBytes) throws Exception {
+        java.io.ByteArrayOutputStream buf =
+                new java.io.ByteArrayOutputStream();
+        java.io.BufferedInputStream bin =
+                new java.io.BufferedInputStream(in);
+        while (true) {
+            String sizeLine = readChunkLine(bin, deadlineMs);
+            int semi = sizeLine.indexOf(';');
+            long size = Long.parseLong((semi >= 0
+                    ? sizeLine.substring(0, semi) : sizeLine).trim(), 16);
+            if (size == 0) {
+                while (!readChunkLine(bin, deadlineMs).isEmpty()) {}
+                break;
+            }
+            if (size < 0 || size > maxBytes - buf.size()) {
+                throw new Exception("body too large");
+            }
+            long left = size;
+            byte[] chunk = new byte[16384];
+            while (left > 0) {
+                int n = bin.read(chunk, 0,
+                        (int) Math.min(chunk.length, left));
+                if (n < 0) throw new Exception("truncated body");
+                if (System.currentTimeMillis() > deadlineMs)
+                    throw new Exception("fetch deadline");
+                buf.write(chunk, 0, n);
+                left -= n;
+            }
+            readChunkLine(bin, deadlineMs); // trailing CRLF
+            if (System.currentTimeMillis() > deadlineMs)
+                throw new Exception("fetch deadline");
+        }
+        return buf.toByteArray();
+    }
+
+    private static String readChunkLine(
+            java.io.BufferedInputStream in, long deadlineMs)
+            throws Exception {
+        java.io.ByteArrayOutputStream line =
+                new java.io.ByteArrayOutputStream();
+        int b;
+        while ((b = in.read()) >= 0) {
+            if (b == '\n') break;
+            if (b != '\r') line.write(b);
+            if (line.size() > 8192)
+                throw new Exception("line too long");
+            if (System.currentTimeMillis() > deadlineMs)
+                throw new Exception("fetch deadline");
+        }
+        if (System.currentTimeMillis() > deadlineMs)
+            throw new Exception("fetch deadline");
+        return line.toString("UTF-8");
+    }
+
     /** HTTPS GET through the authenticated loopback SOCKS.
      *  Returns status + body (capped 64 KiB); throws on any
      *  transport/TLS failure — never a direct fallback. */
@@ -609,6 +713,17 @@ public final class Health {
                 ? "/" : u.getFile();
         java.net.Socket raw = socksConnect(socksPort, user, pass,
                 host, port, timeoutMs);
+        // Wall-clock deadline (audit v2.48): SoTimeout is per-read,
+        // so a slow-drip endpoint could hold a probe forever.
+        // Closing the raw socket at the deadline aborts any read.
+        final java.net.Socket rawF = raw;
+        Thread deadline = new Thread(() -> {
+            try { Thread.sleep(Math.max(1, timeoutMs)); }
+            catch (InterruptedException e) { return; }
+            try { rawF.close(); } catch (Exception ignored) {}
+        }, "probe-deadline");
+        deadline.setDaemon(true);
+        deadline.start();
         javax.net.ssl.SSLSocket tls = null;
         try {
             tls = (javax.net.ssl.SSLSocket) ((javax.net.ssl
@@ -618,8 +733,10 @@ public final class Health {
             tls.setSoTimeout(timeoutMs);
             javax.net.ssl.SSLParameters params = tls.getSSLParameters();
             params.setEndpointIdentificationAlgorithm("HTTPS");
-            params.setServerNames(java.util.Collections.singletonList(
-                    new javax.net.ssl.SNIHostName(host)));
+            if (!host.matches("[0-9.]+") && !host.contains(":")) {
+                params.setServerNames(java.util.Collections.singletonList(
+                        new javax.net.ssl.SNIHostName(host)));
+            }
             tls.setSSLParameters(params);
             tls.startHandshake();
             java.io.OutputStream out = tls.getOutputStream();
@@ -667,10 +784,23 @@ public final class Health {
                         while (!readLine(in).isEmpty()) { /* skip */ }
                         break;
                     }
-                    byte[] chunk = readFully(in, size);
-                    body.write(chunk, 0,
-                            Math.min(chunk.length,
-                                    Math.max(0, 65536 - body.size())));
+                    // Stream with a fixed buffer (audit v2.52):
+                    // readFully(size) allocated the declared
+                    // chunk size up front, so a 1 GiB chunk
+                    // header OOMed before the 64 KiB cap ran.
+                    long left = size;
+                    byte[] buf = new byte[8192];
+                    while (left > 0) {
+                        int r = in.read(buf, 0, (int) Math.min(
+                                buf.length, left));
+                        if (r < 0) throw new java.io.EOFException(
+                                "chunk eof");
+                        left -= r;
+                        int room = 65536 - body.size();
+                        if (room > 0) {
+                            body.write(buf, 0, Math.min(r, room));
+                        }
+                    }
                     readLine(in); // CRLF after chunk
                     if (body.size() >= 65536) break;
                 }
@@ -689,12 +819,346 @@ public final class Health {
             return new HttpsResult(status,
                     body.toString("UTF-8"));
         } finally {
+            deadline.interrupt();
             if (tls != null) {
                 try { tls.close(); } catch (Exception ignored) {}
             } else {
                 try { raw.close(); } catch (Exception ignored) {}
             }
         }
+    }
+
+
+    /** Cached country first, then every other candidate: a
+     *  dead cached winner is measured and falls back to the
+     *  full trial instead of being trusted blind (v2.51). */
+    public static String[] trialOrderWithCachedFirst(
+            String cached, String[] candidates) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (cached != null && !cached.isEmpty()) out.add(cached);
+        if (candidates != null) {
+            for (String c : candidates) {
+                if (c != null && !out.contains(c)) out.add(c);
+            }
+        }
+        return out.toArray(new String[0]);
+    }
+
+    // ----------------------- direct-fetch cancel registry
+    // A direct fetch started while idle kept leaking real
+    // IP/DNS after connecting began: the gate only refused NEW
+    // fetches (audit v2.51). Every direct fetch registers a
+    // cancel action; entering CONNECTING cancels them all.
+    private static final java.util.Set<Runnable> DIRECT_FETCHES =
+            java.util.Collections.newSetFromMap(
+                    new java.util.concurrent.ConcurrentHashMap<>());
+    public static Runnable registerDirectFetch(Runnable cancel) {
+        if (cancel != null) DIRECT_FETCHES.add(cancel);
+        return cancel;
+    }
+    public static void unregisterDirectFetch(Runnable cancel) {
+        if (cancel != null) DIRECT_FETCHES.remove(cancel);
+    }
+    public static int cancelDirectFetches() {
+        int n = 0;
+        for (Runnable r : new java.util.ArrayList<>(DIRECT_FETCHES)) {
+            try { r.run(); n++; } catch (Throwable ignored) {}
+        }
+        DIRECT_FETCHES.clear();
+        return n;
+    }
+    static int directFetchCountForTest() {
+        return DIRECT_FETCHES.size();
+    }
+
+    // --------------------------------- generic SOCKS HTTP fetch
+    // java.net.Proxy SOCKS resolves the destination hostname with
+    // the LOCAL resolver on Android before the SOCKS request, so
+    // connected-state fetches (update/subscription/exit-IP/probe)
+    // leaked DNS outside the tunnel and could not authenticate
+    // with the ephemeral loopback pair (audit v2.48/v2.49). This
+    // client sends the domain form (atyp=3) through the core,
+    // authenticates when creds are given, verifies TLS hostname,
+    // and never falls back direct.
+
+    public static final class SocksHttpResponse {
+        public final int status;
+        public final java.util.Map<String,String> headers;
+        public final byte[] body;
+        SocksHttpResponse(int status,
+                java.util.Map<String,String> headers, byte[] body) {
+            this.status = status; this.headers = headers;
+            this.body = body;
+        }
+        public String header(String name) {
+            String v = headers.get(name.toLowerCase(
+                    java.util.Locale.ROOT));
+            return v == null ? "" : v;
+        }
+    }
+
+    public interface SocksBodySink {
+        /** Return false to abort (cancel / cap exceeded). */
+        boolean write(byte[] buf, int off, int len) throws Exception;
+    }
+
+    /** Cancellable socket holder so stop() can cut a fetch now. */
+    public static final class SocketHolder {
+        public volatile java.net.Socket socket;
+        public void close() {
+            java.net.Socket s = socket;
+            if (s != null) {
+                try { s.close(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    public static SocksHttpResponse fetchViaSocks(
+            int socksPort, String user, String pass, String url,
+            java.util.Map<String,String> headers, int timeoutMs,
+            int maxBodyBytes) throws Exception {
+        return fetchViaSocks(socksPort, user, pass, url, headers,
+                timeoutMs, maxBodyBytes, null);
+    }
+
+    public static SocksHttpResponse fetchViaSocks(
+            int socksPort, String user, String pass, String url,
+            java.util.Map<String,String> headers, int timeoutMs,
+            int maxBodyBytes, SocketHolder holder) throws Exception {
+        final java.io.ByteArrayOutputStream body =
+                new java.io.ByteArrayOutputStream();
+        final int cap = Math.max(0, maxBodyBytes);
+        final boolean[] overflow = {false};
+        SocksHttpResponse head = streamViaSocks(socksPort, user,
+                pass, url, headers, timeoutMs, holder,
+                (buf, off, len) -> {
+                    // Overflow is an error, never a silent
+                    // truncation a merge would treat as complete
+                    // and delete missing profiles (audit v2.50).
+                    if (len > cap - body.size()) {
+                        overflow[0] = true;
+                        return false;
+                    }
+                    body.write(buf, off, len);
+                    return true;
+                });
+        if (overflow[0]) throw new java.io.IOException(
+                "response body too large (>" + cap + " bytes)");
+        return new SocksHttpResponse(head.status, head.headers,
+                body.toByteArray());
+    }
+
+    /** Stream the response body to sink; returns status+headers.
+     *  Wall-clock deadline = timeoutMs for the whole exchange. */
+    public static SocksHttpResponse streamViaSocks(
+            int socksPort, String user, String pass, String url,
+            java.util.Map<String,String> headers, int timeoutMs,
+            SocketHolder holder, SocksBodySink sink)
+            throws Exception {
+        java.net.URL u = new java.net.URL(url);
+        boolean https = "https".equalsIgnoreCase(u.getProtocol());
+        if (!https && !"http".equalsIgnoreCase(u.getProtocol())) {
+            throw new java.io.IOException("fetch url must be http(s)");
+        }
+        String host = u.getHost();
+        if (host == null || host.isEmpty()) {
+            throw new java.io.IOException("fetch url has no host");
+        }
+        int port = u.getPort() > 0 ? u.getPort() : (https ? 443 : 80);
+        String path = u.getFile() == null || u.getFile().isEmpty()
+                ? "/" : u.getFile();
+        int t = Math.max(1000, timeoutMs);
+        java.net.Socket raw = socksConnect(socksPort, user, pass,
+                host, port, Math.min(t, 15000));
+        if (holder != null) holder.socket = raw;
+        final java.net.Socket rawF = raw;
+        Thread deadline = new Thread(() -> {
+            try { Thread.sleep(t); }
+            catch (InterruptedException e) { return; }
+            try { rawF.close(); } catch (Exception ignored) {}
+        }, "socks-fetch-deadline");
+        deadline.setDaemon(true);
+        deadline.start();
+        java.net.Socket sock = raw;
+        try {
+            if (https) {
+                javax.net.ssl.SSLSocket tls =
+                        (javax.net.ssl.SSLSocket)
+                        ((javax.net.ssl.SSLSocketFactory)
+                        javax.net.ssl.SSLSocketFactory.getDefault())
+                        .createSocket(raw, host, port, true);
+                javax.net.ssl.SSLParameters params =
+                        tls.getSSLParameters();
+                params.setEndpointIdentificationAlgorithm("HTTPS");
+                // IP-literal hosts get no SNI (invalid); hostname
+                // verification still runs against the literal.
+                if (!host.matches("[0-9.]+") && !host.contains(":")) {
+                    params.setServerNames(
+                            java.util.Collections.singletonList(
+                            new javax.net.ssl.SNIHostName(host)));
+                }
+                tls.setSSLParameters(params);
+                sock = tls;
+                if (holder != null) holder.socket = tls;
+                tls.setSoTimeout(t);
+                tls.startHandshake();
+            }
+            sock.setSoTimeout(t);
+            return exchangeHttp(sock.getInputStream(),
+                    sock.getOutputStream(), host,
+                    u.getPort() > 0 ? port : 0, path, headers, sink);
+        } finally {
+            deadline.interrupt();
+            if (holder != null && holder.socket == sock) {
+                holder.socket = null;
+            }
+            try { sock.close(); } catch (Exception ignored) {}
+            if (sock != raw) {
+                try { raw.close(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    /** HTTP/1.1 exchange over an already-connected stream
+     *  (split out so chunked/headers/injection are JVM-testable
+     *  without a loopback listener). */
+    static SocksHttpResponse exchangeHttp(
+            java.io.InputStream rawIn, java.io.OutputStream out,
+            String host, int explicitPort, String path,
+            java.util.Map<String,String> headers,
+            SocksBodySink sink) throws Exception {
+            int port = explicitPort;
+            StringBuilder req = new StringBuilder();
+            req.append("GET ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(host);
+            if (explicitPort > 0) req.append(':').append(port);
+            req.append("\r\n");
+            boolean hasUa = false;
+            if (headers != null) {
+                for (java.util.Map.Entry<String,String> e
+                        : headers.entrySet()) {
+                    String k = e.getKey(), v = e.getValue();
+                    if (k == null || v == null) continue;
+                    // Header injection via stored subscription
+                    // headers must not smuggle a second request.
+                    if (k.contains("\r") || k.contains("\n")
+                            || k.contains(":")
+                            || v.contains("\r") || v.contains("\n")) {
+                        continue;
+                    }
+                    if (k.equalsIgnoreCase("host")
+                            || k.equalsIgnoreCase("connection")
+                            || k.equalsIgnoreCase("accept-encoding")) {
+                        continue;
+                    }
+                    if (k.equalsIgnoreCase("user-agent")) hasUa = true;
+                    req.append(k).append(": ").append(v)
+                            .append("\r\n");
+                }
+            }
+            if (!hasUa) req.append("User-Agent: IcyNG\r\n");
+            req.append("Accept-Encoding: identity\r\n");
+            req.append("Connection: close\r\n\r\n");
+            out.write(req.toString().getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8));
+            out.flush();
+            java.io.BufferedInputStream in =
+                    new java.io.BufferedInputStream(rawIn);
+            String statusLine = readLine(in);
+            int status = -1;
+            String[] parts = statusLine.split(" ");
+            if (parts.length >= 2) {
+                try { status = Integer.parseInt(parts[1]); }
+                catch (NumberFormatException ignored) {}
+            }
+            if (status < 0) {
+                throw new java.io.IOException(
+                        "bad HTTP status line");
+            }
+            java.util.Map<String,String> respHeaders =
+                    new java.util.LinkedHashMap<>();
+            long contentLength = -1;
+            boolean chunked = false;
+            String line;
+            int headerLines = 0;
+            while (!(line = readLine(in)).isEmpty()) {
+                if (++headerLines > 200) {
+                    throw new java.io.IOException(
+                            "too many HTTP headers");
+                }
+                int colon = line.indexOf(':');
+                if (colon > 0) {
+                    String k = line.substring(0, colon).trim()
+                            .toLowerCase(java.util.Locale.ROOT);
+                    String v = line.substring(colon + 1).trim();
+                    if (!respHeaders.containsKey(k)) {
+                        respHeaders.put(k, v);
+                    }
+                    if (k.equals("content-length")) {
+                        try {
+                            contentLength = Long.parseLong(v);
+                        } catch (NumberFormatException ignored) {}
+                    } else if (k.equals("transfer-encoding")
+                            && v.toLowerCase(java.util.Locale.ROOT)
+                                    .contains("chunked")) {
+                        chunked = true;
+                    }
+                }
+            }
+            if (sink != null && status != 204 && status != 304) {
+                byte[] buf = new byte[32768];
+                if (chunked) {
+                    boolean go = true;
+                    while (go) {
+                        String sizeLine = readLine(in).trim();
+                        int semi = sizeLine.indexOf(';');
+                        if (semi >= 0) {
+                            sizeLine = sizeLine.substring(0, semi);
+                        }
+                        int size;
+                        try {
+                            size = Integer.parseInt(sizeLine, 16);
+                        } catch (NumberFormatException e) {
+                            throw new java.io.IOException(
+                                    "bad chunk size");
+                        }
+                        if (size <= 0) {
+                            while (!readLine(in).isEmpty()) {}
+                            break;
+                        }
+                        int left = size;
+                        while (left > 0) {
+                            int r = in.read(buf, 0,
+                                    Math.min(buf.length, left));
+                            if (r < 0) {
+                                throw new java.io.EOFException(
+                                        "chunk eof");
+                            }
+                            left -= r;
+                            if (go && !sink.write(buf, 0, r)) {
+                                go = false;
+                            }
+                        }
+                        readLine(in); // chunk CRLF
+                    }
+                } else {
+                    long remaining = contentLength >= 0
+                            ? contentLength : Long.MAX_VALUE;
+                    while (remaining > 0) {
+                        int r = in.read(buf, 0, (int) Math.min(
+                                buf.length, remaining));
+                        if (r < 0) break;
+                        remaining -= r;
+                        if (!sink.write(buf, 0, r)) break;
+                    }
+                    if (contentLength >= 0 && remaining > 0) {
+                        throw new java.io.EOFException(
+                                "body truncated");
+                    }
+                }
+            }
+            return new SocksHttpResponse(status, respHeaders,
+                    new byte[0]);
     }
 
     private static String readLine(java.io.InputStream in)
@@ -712,12 +1176,13 @@ public final class Health {
     // ------------------------------------------------------------ redaction
 
     private static final Pattern LINK = Pattern.compile(
-            "(?i)\\b(vless|vmess|trojan|ss|ssr|socks5?|hysteria2|hysteria|hy2|wireguard|wg|aether|masque|tuic|anytls|naive|shadowtls|psiphon)://\\S+");
+            "(?i)\\b(vless|vmess|trojan-go|trojan|ss|ssr|socks5h|socks5?|httpproxy|httpsproxy|hysteria2|hysteria|hy2|wireguard|wg|aether|masque|tuic|anytls|naive\\+https|naive|shadowtls|psiphon)://\\S+");
     private static final Pattern UUID = Pattern.compile(
             "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b");
     private static final Pattern SECRET_KV = Pattern.compile(
             "(?i)\\b(password|passwd|pass|auth|authorization|token|secret|"
                     + "secretkey|secret[-_]?key|privatekey|private[-_]?key|"
+                    + "wg_private_key|wg_peer_public_key|key_pem|"
                     + "presharedkey|pre_shared_key|api[-_]?key|access[-_]?token|"
                     + "refresh[-_]?token|obfs-password|pinsha256|pbk|sid|shortid|"
                     + "encryption|credential|psk|auth[-_]?str)\\b\\s*[:=]\\s*"
@@ -734,7 +1199,7 @@ public final class Health {
     private static final Pattern B64_KEY = Pattern.compile(
             "\\b[A-Za-z0-9+/_-]{43,}={0,2}\\b");
     private static final Pattern JSON_SECRET = Pattern.compile(
-            "(?i)\"(password|passwd|pass|auth|token|secret|privateKey|private_key|"
+            "(?i)\"(password|passwd|pass|auth|token|secret|secretKey|secret_key|privateKey|private_key|wg_private_key|key_pem|pbk|"
                     + "presharedKey|pre_shared_key|apiKey|api_key|accessToken|"
                     + "refreshToken|obfs-password|pinSHA256|sid|shortId|credential)\""
                     + "\\s*:\\s*(?:\"[^\"]*\"|[^,}\\s]+)");

@@ -89,6 +89,8 @@
     <string name="orbit_cd">IcyNG connect button</string>
 
     <string name="notif_channel">IcyNG VPN</string>
+    <string name="notif_proxy">proxy</string>
+    <string name="notif_direct">direct</string>
     <string name="notif_stop">Disconnect</string>
 
     <string name="log_invalid_config">Invalid config</string>
@@ -179,6 +181,7 @@
 
     <string name="update_repo_hint">GitHub repo (owner/name) — empty disables update check</string>
     <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking for updates…</string>
     <string name="update_disabled">Update check is off: set a GitHub repo first.</string>
     <string name="update_up_to_date">You are on the latest version (%1$s).</string>
     <string name="update_available">Update available: %1$s</string>
@@ -243,6 +246,7 @@
     <string name="sub_allow_insecure_http">Allow insecure HTTP subscription</string>
     <string name="sub_edit_duplicate">Another subscription already uses this link</string>
     <string name="sub_edit_invalid">Enter a valid HTTPS subscription link.</string>
+    <string name="sub_delete_confirm">Delete subscription %1$s and its %2$s stations? The selected station is kept as manual.</string>
     <string name="sub_deleted">Subscription deleted (its stations removed, except the selected one).</string>
     <string name="sub_auto_update">Auto-update this subscription</string>
     <string name="sub_device_limit">Device limit: %1$s</string>
@@ -625,6 +629,7 @@
     <string name="ae_err_sni">MASQUE SNI is not valid. Use auto, pick an SNI option, or fix the name.</string>
     <string name="ae_err_api_sni">API SNI is not a valid host name. Pick an option or clear it for the default.</string>
     <string name="ae_err_cdn_sni">CDN fronting SNI is not a valid host name. Pick an option or fix it.</string>
+    <string name="ae_err_warp_key">Invalid WARP key format. Use a WireGuard base64 key or a MASQUE P-256 key, and make sure the pair matches.</string>
     <string name="ae_err_generic">Check the highlighted field and try again.</string>
     <string name="ae_err_fragment_dialmode">Fragmentation and dialMode cannot be used together. Turn one off.</string>
     <string name="ae_err_bundled">The official engine always starts from its bundled Psiphon list; turn that option back on.</string>
@@ -632,6 +637,8 @@
     <string name="profile_edit">Edit config</string>
     <string name="edit_config_title">Edit %1$s config</string>
     <string name="manual_credential">Credential</string>
+    <string name="manual_raw_json">Raw config JSON</string>
+    <string name="manual_raw_json_desc">Full JSON with inbounds and outbounds.</string>
     <string name="manual_credential_desc">UUID/password/username for this config, exactly as provided.</string>
     <string name="manual_extra_param">Parameter: %1$s</string>
     <string name="manual_extra_param_desc">Stored parameter of this config; edit or clear it. Empty removes it.</string>

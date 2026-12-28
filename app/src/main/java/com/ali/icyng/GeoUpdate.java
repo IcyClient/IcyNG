@@ -290,16 +290,22 @@ public final class GeoUpdate {
     }
 
     static String fetchText(String url, int timeoutMs) throws Exception {
-        HttpURLConnection c = Updater.openGithub(url);
-        try (InputStream in = c.getInputStream()) {
-            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-            byte[] chunk = new byte[4096];
-            int n;
-            while ((n = in.read(chunk)) >= 0) {
-                buf.write(chunk, 0, n);
-                if (buf.size() > 65536) throw new Exception("checksum too large");
+        String cur = url;
+        for (int hop = 0; hop <= 5; hop++) {
+            Updater.githubRedirect(cur, 200, null);
+            Health.SocksHttpResponse r = Updater.fetchMaybeSocks(
+                    cur, null, timeoutMs, 65536);
+            String next = Updater.githubRedirect(cur, r.status,
+                    r.header("location"));
+            if (next != null) { cur = next; continue; }
+            if (r.status != 200) {
+                throw new Exception("HTTP " + r.status);
             }
-            return buf.toString("UTF-8");
+            if (r.body.length >= 65536) {
+                throw new Exception("checksum too large");
+            }
+            return new String(r.body, "UTF-8");
         }
+        throw new Exception("too many redirects");
     }
 }

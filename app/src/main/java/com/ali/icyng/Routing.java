@@ -240,7 +240,50 @@ public final class Routing {
         return geo ? Verdict.GEO_CORE_DECIDES : Verdict.NO_MATCH;
     }
 
+    /** inet_aton numeric spellings (2130706433, 0x7f000001,
+     *  0177.0.0.1, 127.1) as a dotted quad, or null. Guards must
+     *  judge the address, not the spelling (audit v2.47). */
+    static String numericIpv4Dotted(String ip) {
+        if (ip == null) return null;
+        String h = ip.trim().toLowerCase(Locale.ROOT);
+        if (h.isEmpty() || h.contains(":")) return null;
+        String[] parts = h.split("\\.", -1);
+        if (parts.length > 4) return null;
+        long[] vals = new long[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i];
+            try {
+                if (part.matches("0x[0-9a-f]+")) {
+                    vals[i] = Long.parseLong(part.substring(2), 16);
+                } else if (part.matches("0[0-7]+")) {
+                    vals[i] = Long.parseLong(part, 8);
+                } else if (part.matches("[0-9]+")) {
+                    vals[i] = Long.parseLong(part, 10);
+                } else {
+                    return null;
+                }
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        // inet_aton: the last part fills the remaining bytes.
+        int n = parts.length;
+        for (int i = 0; i < n - 1; i++) if (vals[i] > 255) return null;
+        long lastMax = (1L << (8 * (5 - n))) - 1;
+        if (vals[n - 1] > lastMax) return null;
+        long v = vals[n - 1];
+        for (int i = 0; i < n - 1; i++) v |= vals[i] << (8 * (3 - i));
+        return (v >> 24) + "." + ((v >> 16) & 0xff) + "."
+                + ((v >> 8) & 0xff) + "." + (v & 0xff);
+    }
+
     public static boolean isPrivateIp(String ip) {
+        if (ip != null && !isIpv4Literal(ip.trim())) {
+            // Non-canonical spellings only: a canonical dotted
+            // quad is judged as written below.
+            String dotted = numericIpv4Dotted(ip);
+            if (dotted != null) return isPrivateIp(dotted);
+        }
         long v = ipv4ToLong(ip);
         if (v >= 0) {
             return cidrMatches("0.0.0.0/8", ip)
@@ -398,11 +441,33 @@ public final class Routing {
         for (String d : r.domains) {
             String m = d.trim().toLowerCase(Locale.ROOT);
             if (m.isEmpty() || m.contains(" ") || m.contains("://")) return "bad-domain";
+            // Matcher syntax (audit v2.50): an invalid regexp or
+            // empty geosite/domain/keyword reached the core and
+            // rejected the WHOLE config, not just this rule.
+            if (m.startsWith("regexp:")) {
+                String rx = d.trim().substring(7);
+                if (rx.isEmpty()) return "bad-domain";
+                try { java.util.regex.Pattern.compile(rx); }
+                catch (Exception e) { return "bad-domain"; }
+            } else if (m.startsWith("geosite:")) {
+                if (!m.substring(8).matches("[a-z0-9_@!.-]+"))
+                    return "bad-domain";
+            } else if (m.startsWith("domain:")
+                    || m.startsWith("full:")) {
+                String v = m.substring(m.indexOf(':') + 1);
+                if (!v.matches("[a-z0-9.-]+") || v.startsWith(".")
+                        && v.length() < 3) return "bad-domain";
+            } else if (m.startsWith("keyword:")) {
+                if (m.length() <= 8) return "bad-domain";
+            } else if (m.contains(":")) {
+                return "bad-domain";
+            }
         }
         for (String i : r.ips) {
             String m = i.trim().toLowerCase(Locale.ROOT);
             if (m.startsWith("geoip:")) {
-                if (m.length() <= 6) return "bad-ip";
+                if (!m.substring(6).matches("[a-z0-9_@!.-]+"))
+                    return "bad-ip";
             } else {
                 String addr = m.split("/")[0];
                 boolean v4 = ipv4ToLong(addr) >= 0;

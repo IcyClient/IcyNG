@@ -15,15 +15,24 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Simple update check (original code): GitHub Releases of a
- * user-configured repo (owner/name). Default repo is EMPTY = check
- * disabled honestly until a repo is set; never a fake "up to date".
+ * Simple update check (original code): GitHub Releases of the
+ * project repo (owner/name, user-editable). The check button does
+ * a real fetch; never a fake "up to date".
  * The app only reports a newer release and opens its page in the
  * browser after user confirmation; it never downloads or installs
  * APKs itself. SHA-256 helpers serve the geo data update.
  */
 public final class Updater {
     private Updater() {}
+
+    /** Project update repo (owner-set); upload pending owner
+     *  confirmation of name/visibility, check stays real. */
+    public static final String DEFAULT_REPO = "fittxni/IcyNG";
+
+    public static String latestUrl(String repo) {
+        return "https://api.github.com/repos/" + repo.trim()
+                + "/releases/latest";
+    }
 
     public static class Release {
         public String tag = "";
@@ -136,12 +145,22 @@ public final class Updater {
         for (Asset a : r.assets) {
             String n = a.name.toLowerCase(Locale.ROOT);
             if (!n.endsWith(".apk")) continue;
-            if (abi != null && n.contains(abi.toLowerCase(Locale.ROOT))) return a;
+            if (abi != null && abiToken(n, abi.toLowerCase(Locale.ROOT))) return a;
             if (n.contains("universal")) universal = a;
             // A plain IcyNG.apk (no ABI marker) is our universal build.
             if (n.equals("icyng.apk")) plain = a;
         }
         return universal != null ? universal : plain;
+    }
+
+    /** Token match so x86 never matches an x86_64 asset. */
+    static boolean abiToken(String name, String abi) {
+        for (String tok : name.split("[^a-z0-9_]+"))
+            if (tok.equals(abi)) return true;
+        return name.contains("-" + abi + "-")
+                || name.contains("-" + abi + ".")
+                || name.contains("_" + abi + "_")
+                || name.contains("_" + abi + ".");
     }
 
     /** Expected SHA-256 hex from asset digest or SHA256SUMS content. */
@@ -184,6 +203,10 @@ public final class Updater {
     /** Set by IcyVpnService while CONNECTED (0 = direct).
      *  Kept here so this class stays pure-JVM testable. */
     public static volatile int sessionSocksPort = 0;
+    /** Ephemeral loopback pair for the session SOCKS (never
+     *  logged; cleared with the port on teardown). */
+    public static volatile String sessionSocksUser = "";
+    public static volatile String sessionSocksPass = "";
     /** True while a VPN session is Connecting/Reconnecting: own
      *  package bypasses TUN, so a direct fetch would leak the
      *  real IP/DNS before the tunnel is proven (audit v2.38). */
@@ -196,74 +219,115 @@ public final class Updater {
         return socksPort > 0 ? "socks" : "direct";
     }
     static HttpURLConnection openMaybeProxy(URL url) throws Exception {
-        int port = sessionSocksPort;
         if (fetchBlockedConnecting)
             throw new Exception("fetch deferred while connecting");
-        if (port > 0) {
-            return (HttpURLConnection) url.openConnection(new Proxy(
-                    Proxy.Type.SOCKS, new InetSocketAddress(
-                            "127.0.0.1", port)));
+        if (sessionSocksPort > 0) {
+            // Connected: never java.net.Proxy (local DNS +
+            // no ephemeral auth). Callers use fetchMaybeSocks.
+            throw new Exception("use socks fetch while connected");
         }
         return (HttpURLConnection) url.openConnection();
+    }
+
+    /** GET with redirect handling done by caller; connected
+     *  state rides the session SOCKS in domain form with the
+     *  ephemeral pair, idle state is a plain direct fetch. */
+    static Health.SocksHttpResponse fetchMaybeSocks(String url,
+            java.util.Map<String,String> headers, int timeoutMs,
+            int maxBodyBytes) throws Exception {
+        if (fetchBlockedConnecting)
+            throw new Exception("fetch deferred while connecting");
+        int port = sessionSocksPort;
+        if (port > 0) {
+            return Health.fetchViaSocks(port, sessionSocksUser,
+                    sessionSocksPass, url, headers, timeoutMs,
+                    maxBodyBytes);
+        }
+        HttpURLConnection c = (HttpURLConnection)
+                new URL(url).openConnection();
+        Runnable cancelFetch = Health.registerDirectFetch(
+                () -> { try { c.disconnect(); }
+                        catch (Throwable ignored) {} });
+        if (fetchBlockedConnecting) {
+            Health.unregisterDirectFetch(cancelFetch);
+            c.disconnect();
+            throw new Exception("fetch deferred while connecting");
+        }
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(timeoutMs);
+        c.setReadTimeout(timeoutMs);
+        if (headers != null) {
+            for (Map.Entry<String,String> e : headers.entrySet()) {
+                c.setRequestProperty(e.getKey(), e.getValue());
+            }
+        }
+        try {
+            int code = c.getResponseCode();
+            java.util.Map<String,String> rh =
+                    new java.util.LinkedHashMap<>();
+            for (Map.Entry<String,List<String>> e
+                    : c.getHeaderFields().entrySet()) {
+                if (e.getKey() != null && e.getValue() != null
+                        && !e.getValue().isEmpty()) {
+                    rh.put(e.getKey().toLowerCase(Locale.ROOT),
+                            e.getValue().get(0));
+                }
+            }
+            java.io.ByteArrayOutputStream buf =
+                    new java.io.ByteArrayOutputStream();
+            if (code >= 200 && code < 300) {
+                try (InputStream in = c.getInputStream()) {
+                    byte[] chunk = new byte[16384];
+                    int n;
+                    while ((n = in.read(chunk)) >= 0) {
+                        int room = maxBodyBytes - buf.size();
+                        if (room <= 0) break;
+                        buf.write(chunk, 0, Math.min(n, room));
+                    }
+                }
+            }
+            return new Health.SocksHttpResponse(code, rh,
+                    buf.toByteArray());
+        } finally {
+            Health.unregisterDirectFetch(cancelFetch);
+            c.disconnect();
+        }
     }
 
     /** Fetch latest release; throws with a readable message on failure. */
     public static Release fetchLatest(String repo, int timeoutMs) throws Exception {
         if (!isValidRepo(repo)) throw new IllegalArgumentException("update repo not set");
-        String url = "https://api.github.com/repos/" + repo.trim() + "/releases/latest";
-        HttpURLConnection c = openMaybeProxy(new URL(url));
-        c.setConnectTimeout(timeoutMs);
-        c.setReadTimeout(timeoutMs);
-        c.setRequestProperty("Accept", "application/vnd.github+json");
-        c.setRequestProperty("User-Agent", "IcyNG-Updater");
-        int code = c.getResponseCode();
-        if (code != 200) throw new Exception("GitHub HTTP " + code);
-        try (InputStream in = c.getInputStream()) {
-            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-            byte[] chunk = new byte[16384];
-            int n;
-            while ((n = in.read(chunk)) >= 0) {
-                buf.write(chunk, 0, n);
-                if (buf.size() > 2 * 1024 * 1024) throw new Exception("release JSON too large");
-            }
-            return parseRelease(buf.toString("UTF-8"));
-        }
+        java.util.Map<String,String> headers =
+                new java.util.LinkedHashMap<>();
+        headers.put("Accept", "application/vnd.github+json");
+        headers.put("User-Agent", "IcyNG-Updater");
+        Health.SocksHttpResponse r = fetchMaybeSocks(latestUrl(repo),
+                headers, timeoutMs, 2 * 1024 * 1024);
+        if (r.status != 200) throw new Exception("GitHub HTTP " + r.status);
+        return parseRelease(new String(r.body, "UTF-8"));
     }
 
-    
     /** Only https on GitHub hosts; redirects followed manually to
      *  the same allowlist (release assets redirect to
-     *  *.githubusercontent.com). */
-    static HttpURLConnection openGithub(String url) throws Exception {
-        String cur = url;
-        for (int hop = 0; hop <= 5; hop++) {
-            URL u = new URL(cur);
-            String host = u.getHost() == null ? ""
-                    : u.getHost().toLowerCase(java.util.Locale.ROOT);
-            boolean ok = "https".equals(u.getProtocol())
-                    && (host.equals("github.com")
-                        || host.equals("api.github.com")
-                        || host.endsWith(".githubusercontent.com"));
-            if (!ok) throw new Exception("download host not allowed: " + host);
-            HttpURLConnection c = openMaybeProxy(u);
-            c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(30000);
-            c.setRequestProperty("User-Agent", "IcyNG-Updater");
-            int code = c.getResponseCode();
-            if (code >= 300 && code < 400) {
-                String loc = c.getHeaderField("Location");
-                c.disconnect();
-                if (loc == null || loc.isEmpty()) {
-                    throw new Exception("redirect without location");
-                }
-                cur = new URL(u, loc).toString();
-                continue;
+     *  *.githubusercontent.com). Connected state streams through
+     *  the session SOCKS in domain form; idle is direct. */
+    static String githubRedirect(String url, int status,
+            String location) throws Exception {
+        URL u = new URL(url);
+        String host = u.getHost() == null ? ""
+                : u.getHost().toLowerCase(Locale.ROOT);
+        boolean ok = "https".equals(u.getProtocol())
+                && (host.equals("github.com")
+                    || host.equals("api.github.com")
+                    || host.endsWith(".githubusercontent.com"));
+        if (!ok) throw new Exception("download host not allowed: " + host);
+        if (status >= 300 && status < 400) {
+            if (location == null || location.isEmpty()) {
+                throw new Exception("redirect without location");
             }
-            if (code != 200) throw new Exception("HTTP " + code);
-            return c;
+            return new URL(u, location).toString();
         }
-        throw new Exception("too many redirects");
+        return null;
     }
 
     /** Download with progress + cancel; partial file deleted on cancel. */
@@ -272,28 +336,116 @@ public final class Updater {
     }
     public static File download(Asset a, File dest, Progress progress,
                                 long maxBytes) throws Exception {
-        HttpURLConnection c = openGithub(a.url);
-        long total = c.getContentLengthLong();
-        long done = 0;
-        try (InputStream in = c.getInputStream();
-             FileOutputStream out = new FileOutputStream(dest)) {
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                if (progress != null && progress.isCancelled()) {
-                    out.close();
-                    dest.delete();
-                    throw new Exception("cancelled");
+        if (fetchBlockedConnecting)
+            throw new Exception("fetch deferred while connecting");
+        String cur = a.url;
+        for (int hop = 0; hop <= 5; hop++) {
+            // Gate rechecked per redirect hop (audit v2.52):
+            // connecting between hops left the next hop direct.
+            if (fetchBlockedConnecting)
+                throw new Exception("fetch deferred while connecting");
+            githubRedirect(cur, 200, null); // host allowlist check
+            final long[] done = {0};
+            final long[] total = {-1};
+            final boolean[] tooLarge = {false};
+            final boolean[] cancelled = {false};
+            File tmp = new File(dest.getAbsolutePath() + ".part");
+            Health.SocksHttpResponse head;
+            int port = sessionSocksPort;
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                Health.SocksBodySink sink = (buf, off, len) -> {
+                    if (progress != null && progress.isCancelled()) {
+                        cancelled[0] = true;
+                        return false;
+                    }
+                    done[0] += len;
+                    if (done[0] > maxBytes) {
+                        tooLarge[0] = true;
+                        return false;
+                    }
+                    out.write(buf, off, len);
+                    if (progress != null) {
+                        progress.onProgress(done[0], total[0]);
+                    }
+                    return true;
+                };
+                java.util.Map<String,String> headers =
+                        new java.util.LinkedHashMap<>();
+                headers.put("User-Agent", "IcyNG-Updater");
+                if (port > 0) {
+                    head = Health.streamViaSocks(port,
+                            sessionSocksUser, sessionSocksPass, cur,
+                            headers, 120_000, null, sink);
+                } else {
+                    HttpURLConnection c = (HttpURLConnection)
+                            new URL(cur).openConnection();
+                    Runnable cancelDl = Health.registerDirectFetch(
+                            () -> { try { c.disconnect(); }
+                                    catch (Throwable ignored) {} });
+                    if (fetchBlockedConnecting) {
+                        Health.unregisterDirectFetch(cancelDl);
+                        c.disconnect();
+                        throw new Exception(
+                                "fetch deferred while connecting");
+                    }
+                    c.setInstanceFollowRedirects(false);
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(30000);
+                    c.setRequestProperty("User-Agent",
+                            "IcyNG-Updater");
+                    try {
+                        int code = c.getResponseCode();
+                        total[0] = c.getContentLengthLong();
+                        java.util.Map<String,String> rh =
+                                new java.util.LinkedHashMap<>();
+                        String loc = c.getHeaderField("Location");
+                        if (loc != null) rh.put("location", loc);
+                        if (code >= 200 && code < 300) {
+                            try (InputStream in =
+                                    c.getInputStream()) {
+                                byte[] chunk = new byte[65536];
+                                int n;
+                                while ((n = in.read(chunk)) >= 0) {
+                                    if (!sink.write(chunk, 0, n)) {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        head = new Health.SocksHttpResponse(
+                                code, rh, new byte[0]);
+                    } finally {
+                        Health.unregisterDirectFetch(cancelDl);
+                        c.disconnect();
+                    }
                 }
-                out.write(buf, 0, n);
-                done += n;
-                if (done > maxBytes) {
-                    out.close(); dest.delete();
-                    throw new Exception("download too large");
-                }
-                if (progress != null) progress.onProgress(done, total);
             }
+            String next = githubRedirect(cur, head.status,
+                    head.header("location"));
+            if (next != null) {
+                tmp.delete();
+                cur = next;
+                continue;
+            }
+            if (cancelled[0]) {
+                tmp.delete();
+                throw new Exception("cancelled");
+            }
+            if (tooLarge[0]) {
+                tmp.delete();
+                throw new Exception("download too large");
+            }
+            if (head.status != 200) {
+                tmp.delete();
+                throw new Exception("HTTP " + head.status);
+            }
+            if (dest.exists()) dest.delete();
+            if (!tmp.renameTo(dest)) {
+                tmp.delete();
+                throw new Exception("download rename failed");
+            }
+            return dest;
         }
-        return dest;
+        throw new Exception("too many redirects");
     }
 }

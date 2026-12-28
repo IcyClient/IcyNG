@@ -55,6 +55,7 @@ public final class SubscriptionFetcher {
         // indefinitely (audit v2.32).
         long deadlineMs = System.currentTimeMillis() + 90_000;
         String current = url.trim();
+        String origin = current;
         for (int hop = 0; hop <= Subscription.MAX_REDIRECTS; hop++) {
             // Connecting/Reconnecting: no proven SOCKS yet and own
             // package bypasses TUN; direct fetch leaks IP/DNS and
@@ -68,10 +69,13 @@ public final class SubscriptionFetcher {
             // Direct fetches resolve once, refuse any non-public
             // answer (DNS rebinding), and dial that pinned address
             // with TLS SNI + hostname verification for the name.
+            java.util.Map<String, String> hopHeaders =
+                    Subscription.headersForHop(
+                            requestHeaders(sub), origin, current);
             RawResponse resp = (IcyVpnService.running
                     && IcyVpnService.statusCode == IcyVpnService.ST_CONNECTED)
-                    ? fetchViaSocks(current, sub, deadlineMs)
-                    : fetchDirectPinned(current, sub, deadlineMs);
+                    ? fetchViaSocks(current, hopHeaders, deadlineMs)
+                    : fetchDirectPinned(current, hopHeaders, deadlineMs);
             if (resp.code >= 300 && resp.code < 400) {
                 String loc = resp.headers.get("location");
                 if (loc == null || hop == Subscription.MAX_REDIRECTS) {
@@ -118,39 +122,28 @@ public final class SubscriptionFetcher {
         return h;
     }
 
-    private static RawResponse fetchViaSocks(String url, Subscription sub,
+    private static RawResponse fetchViaSocks(String url,
+            java.util.Map<String, String> headers,
                                              long deadlineMs) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url)
-                .openConnection(new Proxy(Proxy.Type.SOCKS,
-                        new InetSocketAddress("127.0.0.1",
-                                IcyVpnService.sessionSocksPort)));
-        try {
-            c.setInstanceFollowRedirects(false);
-            long remain = deadlineMs - System.currentTimeMillis();
-            if (remain <= 0) throw new Exception("fetch deadline");
-            c.setConnectTimeout((int) Math.min(15000, remain));
-            c.setReadTimeout((int) Math.min(20000, remain));
-            for (Map.Entry<String, String> e
-                    : requestHeaders(sub).entrySet()) {
-                c.setRequestProperty(e.getKey(), e.getValue());
-            }
-            RawResponse resp = new RawResponse();
-            resp.code = c.getResponseCode();
-            for (Map.Entry<String, List<String>> e
-                    : c.getHeaderFields().entrySet()) {
-                if (e.getKey() != null && e.getValue() != null
-                        && !e.getValue().isEmpty()) {
-                    resp.headers.put(e.getKey().toLowerCase(
-                            java.util.Locale.ROOT), e.getValue().get(0));
-                }
-            }
-            if (resp.code >= 200 && resp.code < 300) {
-                resp.body = readCapped(c.getInputStream(), deadlineMs);
-            }
-            return resp;
-        } finally {
-            c.disconnect();
+        // Domain-form SOCKS with the ephemeral pair (audit
+        // v2.49): java.net.Proxy resolved the subscription host
+        // locally (DNS leak) and could not authenticate.
+        long remain = deadlineMs - System.currentTimeMillis();
+        if (remain <= 0) throw new Exception("fetch deadline");
+        int timeout = (int) Math.min(30_000, remain);
+        Health.SocksHttpResponse r = Health.fetchViaSocks(
+                IcyVpnService.sessionSocksPort,
+                IcyVpnService.sessionLoopbackUser,
+                IcyVpnService.sessionLoopbackPass,
+                url, headers, timeout,
+                Subscription.MAX_BODY_BYTES);
+        RawResponse resp = new RawResponse();
+        resp.code = r.status;
+        resp.headers.putAll(r.headers);
+        if (resp.code >= 200 && resp.code < 300) {
+            resp.body = r.body;
         }
+        return resp;
     }
 
     private static byte[] readCapped(InputStream in, long deadlineMs)
@@ -176,13 +169,24 @@ public final class SubscriptionFetcher {
      *  endpoint identification, so pinning does not weaken
      *  certificate verification. */
     private static RawResponse fetchDirectPinned(String url,
-            Subscription sub, long deadlineMs) throws Exception {
+            java.util.Map<String, String> headers,
+            long deadlineMs) throws Exception {
         java.net.URI uri = new java.net.URI(url);
         String host = uri.getHost();
         boolean https = "https".equalsIgnoreCase(uri.getScheme());
         int port = uri.getPort() > 0 ? uri.getPort() : (https ? 443 : 80);
+        // DNS race (audit v2.52): resolution ran before any
+        // gate recheck/cancel registration, so connecting
+        // mid-resolve leaked the query and the dial. Recheck
+        // before and after resolving; never dial once the
+        // connecting window has opened.
+        if (IcyVpnService.statusCode == IcyVpnService.ST_CONNECTING)
+            throw new Exception("fetch deferred while connecting");
         java.net.InetAddress[] addrs =
                 java.net.InetAddress.getAllByName(host);
+        if (IcyVpnService.statusCode == IcyVpnService.ST_CONNECTING
+                || System.currentTimeMillis() > deadlineMs)
+            throw new Exception("fetch deferred while connecting");
         List<String> ips = new java.util.ArrayList<>();
         for (java.net.InetAddress a : addrs) ips.add(a.getHostAddress());
         if (!Subscription.resolvedAddressesAllowed(ips)) {
@@ -197,7 +201,14 @@ public final class SubscriptionFetcher {
             long remain = deadlineMs - System.currentTimeMillis();
             if (remain <= 0) throw new Exception("fetch deadline");
             java.net.Socket socket = new java.net.Socket();
+            Runnable cancelFetch = Health.registerDirectFetch(
+                    () -> { try { socket.close(); }
+                            catch (Throwable ignored) {} });
             try {
+                if (IcyVpnService.statusCode
+                        == IcyVpnService.ST_CONNECTING)
+                    throw new Exception(
+                            "fetch deferred while connecting");
                 socket.connect(new InetSocketAddress(addr, port),
                         (int) Math.min(15000, remain));
                 socket.setSoTimeout((int) Math.min(20000,
@@ -232,7 +243,7 @@ public final class SubscriptionFetcher {
                 if (uri.getPort() > 0) req.append(':').append(port);
                 req.append("\r\n");
                 for (Map.Entry<String, String> e
-                        : requestHeaders(sub).entrySet()) {
+                        : headers.entrySet()) {
                     if (e.getKey().equalsIgnoreCase("host")) continue;
                     req.append(e.getKey()).append(": ")
                             .append(e.getValue()).append("\r\n");
@@ -247,11 +258,17 @@ public final class SubscriptionFetcher {
                 try { conn.close(); } catch (Exception ignored) {}
                 return resp;
             } catch (Exception e) {
+                // Connecting began mid-fetch: cancelled direct
+                // fetch is final, never retry next address.
+                if (IcyVpnService.statusCode
+                        == IcyVpnService.ST_CONNECTING) throw e;
                 last = e;
                 try { socket.close(); } catch (Exception ignored) {}
                 // A rebinding refusal or deadline is final; a
                 // connect failure may try the next public answer.
                 if (System.currentTimeMillis() > deadlineMs) throw e;
+            } finally {
+                Health.unregisterDirectFetch(cancelFetch);
             }
         }
         throw last != null ? last : new Exception("fetch failed");
@@ -304,7 +321,8 @@ public final class SubscriptionFetcher {
             while (left > 0) {
                 int n = in.read(chunk, 0,
                         (int) Math.min(chunk.length, left));
-                if (n < 0) break;
+                if (n < 0) throw new Exception(
+                        "subscription body truncated");
                 if (System.currentTimeMillis() > deadlineMs)
                     throw new Exception("fetch deadline");
                 buf.write(chunk, 0, n);
@@ -317,53 +335,19 @@ public final class SubscriptionFetcher {
         return resp;
     }
 
-    private static byte[] readChunked(InputStream in, long deadlineMs)
+    static byte[] readChunked(InputStream in, long deadlineMs)
             throws Exception {
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        java.io.BufferedInputStream bin =
-                new java.io.BufferedInputStream(in);
-        while (true) {
-            String sizeLine = readLine(bin, deadlineMs);
-            int semi = sizeLine.indexOf(';');
-            long size = Long.parseLong((semi >= 0
-                    ? sizeLine.substring(0, semi) : sizeLine).trim(), 16);
-            if (size == 0) {
-                // Trailer headers until an empty line.
-                while (!readLine(bin, deadlineMs).isEmpty()) {}
-                break;
-            }
-            if (size < 0 || buf.size() + size
-                    > Subscription.MAX_BODY_BYTES) {
-                throw new Exception("subscription body too large (>2 MiB)");
-            }
-            long left = size;
-            byte[] chunk = new byte[16384];
-            while (left > 0) {
-                int n = bin.read(chunk, 0,
-                        (int) Math.min(chunk.length, left));
-                if (n < 0) throw new Exception("truncated body");
-                buf.write(chunk, 0, n);
-                left -= n;
-            }
-            readLine(bin, deadlineMs); // trailing CRLF
-            if (System.currentTimeMillis() > deadlineMs)
-                throw new Exception("fetch deadline");
+        // Overflow-safe cap + slow-drip deadline live in
+        // Health.readChunkedBody (audit v2.52, JVM-tested).
+        try {
+            return Health.readChunkedBody(in, deadlineMs,
+                    Subscription.MAX_BODY_BYTES);
+        } catch (Exception e) {
+            if ("body too large".equals(e.getMessage()))
+                throw new Exception(
+                        "subscription body too large (>2 MiB)");
+            throw e;
         }
-        return buf.toByteArray();
-    }
-
-    private static String readLine(java.io.BufferedInputStream in,
-            long deadlineMs) throws Exception {
-        ByteArrayOutputStream line = new ByteArrayOutputStream();
-        int b;
-        while ((b = in.read()) >= 0) {
-            if (b == '\n') break;
-            if (b != '\r') line.write(b);
-            if (line.size() > 8192) throw new Exception("line too long");
-        }
-        if (System.currentTimeMillis() > deadlineMs)
-            throw new Exception("fetch deadline");
-        return line.toString("UTF-8");
     }
 
     /** Fetch + non-destructive merge + persist. Returns merge stats. */

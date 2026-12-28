@@ -259,6 +259,41 @@ public class Subscription {
         return out;
     }
 
+    /** Headers safe to forward across a redirect hop: same
+     *  origin keeps all; cross-origin keeps only UA/Accept so a
+     *  redirecting panel cannot harvest credential headers
+     *  (audit v2.50). Pure/JVM-tested. */
+    public static LinkedHashMap<String, String> headersForHop(
+            java.util.Map<String, String> headers,
+            String fromUrl, String toUrl) {
+        LinkedHashMap<String, String> out = new LinkedHashMap<>();
+        boolean same = sameOrigin(fromUrl, toUrl);
+        for (java.util.Map.Entry<String, String> e
+                : headers.entrySet()) {
+            String lk = e.getKey().toLowerCase(Locale.ROOT);
+            if (same || lk.equals("user-agent")
+                    || lk.equals("accept")) {
+                out.put(e.getKey(), e.getValue());
+            }
+        }
+        return out;
+    }
+    static boolean sameOrigin(String a, String b) {
+        try {
+            java.net.URI x = new java.net.URI(a);
+            java.net.URI y = new java.net.URI(b);
+            int px = x.getPort() > 0 ? x.getPort()
+                    : ("https".equalsIgnoreCase(x.getScheme()) ? 443 : 80);
+            int py = y.getPort() > 0 ? y.getPort()
+                    : ("https".equalsIgnoreCase(y.getScheme()) ? 443 : 80);
+            return x.getScheme() != null
+                    && x.getScheme().equalsIgnoreCase(y.getScheme())
+                    && x.getHost() != null
+                    && x.getHost().equalsIgnoreCase(y.getHost())
+                    && px == py;
+        } catch (Exception e) { return false; }
+    }
+
     static boolean isSafeHeaderName(String k) {
         return k != null && k.matches("[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}");
     }
@@ -459,6 +494,27 @@ public class Subscription {
             }
         }
         return added;
+    }
+
+    /** Replace an edited profile in place (audit v2.53).
+     *  Returns 1 replaced, 0 existing gone (deleted while the
+     *  editor was open: never resurrect), -1 the edited identity
+     *  already exists as a different profile (duplicate id). */
+    public static int replaceEdited(List<Profile> current,
+            String existingId, Profile saved) {
+        if (current == null || saved == null || existingId == null)
+            return 0;
+        int at = -1;
+        for (int i = 0; i < current.size(); i++) {
+            Profile pr = current.get(i);
+            if (pr.id.equals(existingId)) {
+                if (at >= 0) return -1; // pre-existing duplicate
+                at = i;
+            } else if (pr.id.equals(saved.id)) return -1;
+        }
+        if (at < 0) return 0;
+        current.set(at, saved);
+        return 1;
     }
 
     /** Dedupe by canonical id, keeping manual > first occurrence. */

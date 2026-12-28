@@ -95,8 +95,11 @@ public class IcyVpnService extends VpnService {
     private Thread statsThread;
     private Thread healthThread;
     private volatile String lastProfileId = "";
-    private final java.util.concurrent.atomic.AtomicInteger generation =
-            new java.util.concurrent.atomic.AtomicInteger(0);      // cancels reconnect loops
+    // Static: state is static, so generation must survive
+    // destroy/recreate or a stale instance teardown can clear
+    // a newer session (audit v2.54).
+    private static final java.util.concurrent.atomic.AtomicInteger generation =
+            new java.util.concurrent.atomic.AtomicInteger(0);
     private volatile AetherEngine trialEngineRef = null;
     // Anti-flapping: bounded automatic restarts, debounced network events.
     private final java.util.ArrayDeque<Long> autoRestartTimes =
@@ -107,7 +110,7 @@ public class IcyVpnService extends VpnService {
     // under this lock with the generation rechecked inside, so a
     // stale recovery/health thread can never kill a newer
     // session (audit v2.33). Long start work stays outside it.
-    private final Object lifecycleLock = new Object();
+    private static final Object lifecycleLock = new Object();
     private int coreOwnerGen = -1;
 
     /** At most 2 automatic restarts in any 10 minutes; beyond that the
@@ -167,7 +170,10 @@ public class IcyVpnService extends VpnService {
             running = false;
             statusCode = ST_ERROR;
             statusArg = Health.redact(String.valueOf(e.getMessage()));
-            try { stopAll(); } catch (Throwable ignored) {}
+            // Teardown off the main thread (audit v2.52 ANR):
+            // engine stop can wait seconds.
+            try { stopAllAsync(generation.get()); }
+            catch (Throwable ignored) {}
             try { stopForeground(true); } catch (Throwable ignored) {}
             stopSelf();
             try { refreshSurfaces(); } catch (Throwable ignored) {}
@@ -213,6 +219,7 @@ public class IcyVpnService extends VpnService {
                 // traffic still flows (audit v2.28).
                 statusCode = wasRunning ? ST_CONNECTED : ST_DISCONNECTED;
                 statusArg = "";
+                syncFetchGate();
                 refreshSurfaces();
                 return START_NOT_STICKY;
             }
@@ -317,6 +324,11 @@ public class IcyVpnService extends VpnService {
         // SOCKS is dying, so neither direct nor stale-proxy fetch
         // is proven safe.
         Updater.fetchBlockedConnecting = statusCode == ST_CONNECTING;
+        if (Updater.fetchBlockedConnecting) {
+            // Idle-started direct fetches must not keep leaking
+            // real IP/DNS into the connecting window (v2.51).
+            Health.cancelDirectFetches();
+        }
     }
     /** Zero ALL speeds incl. direct: several paths zeroed only
      *  proxy speed, so direct speed stayed stale after
@@ -385,6 +397,7 @@ public class IcyVpnService extends VpnService {
             // running; only an idle service stops itself.
             statusCode = wasRunning ? ST_CONNECTED : ST_DISCONNECTED;
             statusArg = "";
+            syncFetchGate();
             if (!wasRunning) { stopForeground(true); stopSelf(); }
             refreshSurfaces();
             return;
@@ -395,6 +408,7 @@ public class IcyVpnService extends VpnService {
         // as if it were this session's live ping before any probe ran.
         activePingMs = Health.PING_UNKNOWN;
         exitIp = ""; exitCountry = ""; exitCity = "";
+        startedAt = 0;
         upBytes = 0; downBytes = 0;
         directUpBytes = 0; directDownBytes = 0;
         zeroSpeeds();
@@ -875,8 +889,12 @@ public class IcyVpnService extends VpnService {
             // a bad config must fail without touching the user's internet
             // (establishing/tearing down TUN per retry = visible flapping).
             String prebuiltConfig = null;
+            // Chain hop through the engine must NOT prebuild: the
+            // random session port is allocated at engine start, so
+            // a prebuilt config dials the dead fixed port (v2.50).
             if (!SingBoxEngine.isSingBoxProtocol(p.protocol)
                     && !XrayConfig.needsAetherEngine(p)
+                    && !XrayConfig.needsEngine(o.chainProfile)
                     && !"psiphon".equals(p.protocol)) {
                 prebuiltConfig = XrayConfig.build(p, o);
                 try {
@@ -966,11 +984,21 @@ public class IcyVpnService extends VpnService {
                         engineProfile.params.put("psiphon_region", exitLoc);
                         engineProfile.params.put("region", exitLoc);
                         logRaw("exit-country via psiphon " + exitLoc);
-                    } else if (region0.trim().isEmpty()) {
+                    } else if (region0.trim().isEmpty()
+                            && AetherEngine.psiphonRegionFromExitLoc(shape0)) {
                         engineProfile = reapplyConsent(Profile.parse(engineProfile.toLink()), allowInsecure,
                                 engineProfile.userChoseDnsOutside());
                         engineProfile.params.put("psiphon_region", exitLoc);
                         engineProfile.params.put("region", exitLoc);
+                    } else if (shape0.equals("reverse")) {
+                        // Reverse: Psiphon only carries the WARP
+                        // tunnel, the exit is the WARP side. Never
+                        // derive the carrier region from the chosen
+                        // exit country or claim that exit; the real
+                        // exit country is measured after connect
+                        // (or shown unknown) (audit v2.47).
+                        logRaw("exit-country reverse: warp exit,"
+                                + " measured after connect");
                     }
                 }
                 // Lowest-ping country (owner): Psiphon country on Any
@@ -984,9 +1012,41 @@ public class IcyVpnService extends VpnService {
                         && ("psiphon".equals(engineProfile.protocol)
                             || psiShape.equals("only")
                             || psiShape.equals("chain"))) {
+                    // Internal country TRIAL only (audit v2.48):
+                    // bounded per candidate so selection cannot
+                    // hang; the real connection after selection
+                    // waits uncapped (waitSocks 0 below) and a
+                    // slow healthy config is never cut by these.
+                    // Cached winner (30 min) skips re-trials on
+                    // reconnect/health restart; a clearly good
+                    // ping early-accepts.
                     java.util.Map<String, Long> pings =
                             new java.util.LinkedHashMap<>();
-                    for (String cc : AetherEngine.BEST_COUNTRY_CANDIDATES) {
+                    // Cache is keyed by profile+shape (audit
+                    // v2.51): a winner measured for another
+                    // profile/network must not be reused blind,
+                    // and a dead cached winner falls back to a
+                    // full trial instead of connecting anyway.
+                    String cacheKey = engineProfile.id + "|"
+                            + engineProfile.protocol + "|" + psiShape;
+                    String cachedCc = "";
+                    try {
+                        Store cs = new Store(this);
+                        long cacheAge = System.currentTimeMillis()
+                                - cs.getLong("bestCountryAtMs", 0);
+                        if (cacheAge >= 0
+                                && cacheAge < 30L * 60_000L
+                                && cacheKey.equals(cs.getStr(
+                                        "bestCountryKey", ""))) {
+                            cachedCc = cs.getStr("bestCountryCc", "");
+                        }
+                    } catch (Exception ignored) {}
+                    String[] trialOrder = cachedCc.isEmpty()
+                            ? AetherEngine.BEST_COUNTRY_CANDIDATES
+                            : Health.trialOrderWithCachedFirst(
+                                    cachedCc,
+                                    AetherEngine.BEST_COUNTRY_CANDIDATES);
+                    for (String cc : trialOrder) {
                         if (gen != generation.get()) break;
                         Profile trial = reapplyConsent(Profile.parse(engineProfile.toLink()), allowInsecure,
                                 engineProfile.userChoseDnsOutside());
@@ -1003,6 +1063,7 @@ public class IcyVpnService extends VpnService {
                                     ? trialEngine.probeSocks(tp, 15_000) : -1;
                             pings.put(cc, ms);
                             logRaw("best-country " + cc + " " + ms + "ms");
+                            if (ms > 0 && ms <= 300) break;
                         } catch (Exception e) {
                             pings.put(cc, -1L);
                         } finally {
@@ -1013,6 +1074,15 @@ public class IcyVpnService extends VpnService {
                         }
                     }
                     String best = AetherEngine.chooseLowestPingCountry(pings);
+                    if (!best.isEmpty()) {
+                        try {
+                            Store cs = new Store(this);
+                            cs.setStr("bestCountryCc", best);
+                            cs.setStr("bestCountryKey", cacheKey);
+                            cs.setLong("bestCountryAtMs",
+                                    System.currentTimeMillis());
+                        } catch (Exception ignored) {}
+                    }
                     if (!best.isEmpty()) {
                         engineProfile = reapplyConsent(Profile.parse(engineProfile.toLink()), allowInsecure,
                                 engineProfile.userChoseDnsOutside());
@@ -1025,6 +1095,9 @@ public class IcyVpnService extends VpnService {
                 log("log_aether_starting", engineProfile.name);
                 stage = "engine"; currentStage = stage;
                 if (!claimResources(gen)) return "cancelled";
+                AetherEngine.avoidPorts = new java.util.HashSet<>(
+                        java.util.Arrays.asList(o.socksPort,
+                        o.httpPort, o.lanSocksPort, o.lanHttpPort));
                 aetherEngine.start(engineProfile, nativeDir,
                         new java.io.File(getFilesDir(), "aether"),
                         line -> logRawRedacted(line));
@@ -1195,15 +1268,25 @@ public class IcyVpnService extends VpnService {
                 if (Build.VERSION.SDK_INT >= 29) b.setMetered(false);
                 if (!claimResources(gen)) return "cancelled";
                 android.os.ParcelFileDescriptor oldTun = tun;
-                tun = b.establish();
+                android.os.ParcelFileDescriptor newTun;
+                try {
+                    newTun = b.establish();
+                } catch (Throwable e) {
+                    newTun = null;
+                }
+                if (newTun == null) {
+                    // Previous TUN kept + NR fail-closed (audit
+                    // v2.52): closing oldTun then retrying with
+                    // backoff left a direct-leak window with no
+                    // TUN while Connecting.
+                    log("log_stage_failed", stage,
+                            getString(R.string.log_tun_failed));
+                    return "NR:" + getString(R.string.log_tun_failed);
+                }
+                tun = newTun;
                 tunOwnerGen = gen;
                 if (oldTun != null && oldTun != tun) {
                     try { oldTun.close(); } catch (Throwable ignored) {}
-                }
-                if (tun == null) {
-                    log("log_stage_failed", stage,
-                            getString(R.string.log_tun_failed));
-                    return getString(R.string.log_tun_failed);
                 }
                 tunFd = tun.getFd();
                 if (gen != generation.get()) { stopCoreOnlyOwned(gen); return "cancelled"; }
@@ -1221,7 +1304,10 @@ public class IcyVpnService extends VpnService {
             if (gen != generation.get()) { stopCoreOnlyOwned(gen); return "cancelled"; }
             // NOT running/connected yet: only after the probe through
             // the tunnel succeeds (false-connected bug fix).
-            startedAt = System.currentTimeMillis();
+            // Duration is the user session, not each recovery
+            // attempt (audit v2.48): explicit start zeroes it in
+            // startProfile; recovery keeps the original start.
+            if (startedAt == 0) startedAt = System.currentTimeMillis();
             // Session totals survive auto-reconnect/health restart:
             // zeroing them here made upload/download visibly drop
             // to 0 mid-transfer. Explicit start/stop still zero.
@@ -1293,6 +1379,8 @@ public class IcyVpnService extends VpnService {
                     statusCode = ST_CONNECTED; statusArg = "";
                     syncFetchGate();
                     Updater.sessionSocksPort = o.socksPort;
+                    Updater.sessionSocksUser = sessionLoopbackUser;
+                    Updater.sessionSocksPass = sessionLoopbackPass;
                 }
             }
             if (gen != generation.get() || !running) {
@@ -1415,6 +1503,7 @@ public class IcyVpnService extends VpnService {
     /** Generation-cancelled probe: a stop/newer start between
      *  attempts aborts at once instead of probing the next
      *  session's SOCKS and crediting the old session. */
+    private static volatile int lastProbeUrlIndex = 0;
     static long probeThroughTunnel(int socksPort, int timeoutMs, int gen) {
         // Not Google-only: a blocked probe host must not tear down a
         // working tunnel. Any endpoint answering 2xx/3xx proves traffic.
@@ -1426,7 +1515,11 @@ public class IcyVpnService extends VpnService {
         int perTry = Math.max(2000, timeoutMs / urls.length);
         long[] durationsMs = new long[urls.length];
         boolean[] succeeded = new boolean[urls.length];
-        for (int i = 0; i < urls.length; i++) {
+        // Last host that answered goes first (audit v2.48): where
+        // Google is blocked, every probe paid its full timeout.
+        int startIdx = Math.floorMod(lastProbeUrlIndex, urls.length);
+        for (int k = 0; k < urls.length; k++) {
+            int i = (startIdx + k) % urls.length;
             if (gen >= 0 && gen != currentGeneration()) {
                 return Health.PING_FAILED;
             }
@@ -1446,6 +1539,7 @@ public class IcyVpnService extends VpnService {
                 durationsMs[i] = Health.pingMsFromNanos(System.nanoTime() - t0);
             }
             if (succeeded[i]) {
+                lastProbeUrlIndex = i;
                 return Health.firstSuccessfulAttemptMs(durationsMs, succeeded);
             }
         }
@@ -1729,7 +1823,8 @@ public class IcyVpnService extends VpnService {
                     if (!Health.statsPublishAllowed(gen,
                             generation.get(), running,
                             statsThread == self[0])) break;
-                    if (!Health.statsHasProxyTag(raw)) {
+                    if (!Health.statsHasProxyTag(raw)
+                            && !Health.statsHasDirectTag(raw)) {
                         // Transient empty reads under heavy load
                         // must not flash speed to 0 while traffic
                         // flows: hold the last real speed up to
@@ -1851,6 +1946,9 @@ public class IcyVpnService extends VpnService {
                             && System.nanoTime() - lastGoodNanos
                                     > 10_000_000_000L) {
                         zeroSpeeds();
+                        // Widget/notification kept showing the
+                        // last nonzero speeds forever (v2.50).
+                        refreshSurfaces();
                     }
                     try { Thread.sleep(1000); }
                     catch (InterruptedException ie) {
@@ -1933,6 +2031,8 @@ public class IcyVpnService extends VpnService {
         coreOwnerGen = -1;
         running = false;
         Updater.sessionSocksPort = 0;
+        Updater.sessionSocksUser = "";
+        Updater.sessionSocksPass = "";
         syncFetchGate();
         stopMonitorThreads();
         // Each stop is guarded separately: a native Error from one
@@ -1965,11 +2065,13 @@ public class IcyVpnService extends VpnService {
             if (cm == null || netCallback != null) return;
             netCallback = new android.net.ConnectivityManager.NetworkCallback() {
                 @Override public void onLost(android.net.Network network) {
-                    // Underlying network gone: probe now instead
-                    // of fake-Connected until the health tick.
-                    // onAvailable handler below does the same
-                    // debounced double-probe + restart claim.
-                    onAvailable(network);
+                    // Network GONE is not network-available (audit
+                    // v2.48): probing/restarting into a dead network
+                    // burned the flap budget and debounced away the
+                    // real onAvailable. Only clear the debounce so
+                    // the genuine return is handled at once; the
+                    // health monitor covers a permanent loss.
+                    lastNetworkEventMs = 0;
                 }
                 @Override public void onAvailable(android.net.Network network) {
                     // The VPN itself becomes the default network, so this
@@ -2013,7 +2115,18 @@ public class IcyVpnService extends VpnService {
                         if (genAtEvent != generation.get()) return;
                         if (AetherEngine.SCAN_ACTIVE.get()) return;
                         if (!claimAutoRestart()) {
+                            // Dead verdict + no restart budget:
+                            // never stay fake-Connected (v2.52).
                             log("log_flap_guard");
+                            running = false;
+                            statusCode = ST_ERROR;
+                            statusArg = getString(
+                                    R.string.log_flap_guard);
+                            if (!stopAllIfCurrent(genAtEvent))
+                                return;
+                            stopForeground(true);
+                            stopSelf();
+                            refreshSurfaces();
                             return;
                         }
                         if (AetherEngine.SCAN_ACTIVE.get()
@@ -2022,15 +2135,29 @@ public class IcyVpnService extends VpnService {
                             autoRestartInFlight = false;
                             return;
                         }
+                        // Lookup BEFORE bumping generation
+                        // (audit v2.52): a deleted profile left
+                        // running/ST_CONNECTED with the health
+                        // monitor generation-invalidated — a
+                        // dead fake-Connected. Mirror health.
+                        Profile cur = findProfile(activeId);
+                        if (cur == null) {
+                            autoRestartInFlight = false;
+                            running = false;
+                            statusCode = ST_ERROR;
+                            statusArg = getString(
+                                    R.string.log_invalid_config);
+                            if (!stopAllIfCurrent(genAtEvent))
+                                return;
+                            stopForeground(true);
+                            stopSelf();
+                            refreshSurfaces();
+                            return;
+                        }
                         log("log_network_changed");
                         int gen = generation.incrementAndGet();
                         generationSnapshot = gen;
-                        Profile cur = findProfile(activeId);
-                        if (cur != null) {
-                            runRecovery(cur, gen);
-                        } else {
-                            autoRestartInFlight = false;
-                        }
+                        runRecovery(cur, gen);
                     }).start();
                 }
             };
@@ -2060,6 +2187,14 @@ public class IcyVpnService extends VpnService {
      *  in background; a newer session's core is never touched. */
     private void stopAllAsync(int stopGen) {
         running = false;
+        // No stale session data on Home while teardown runs
+        // (audit v2.48): exit IP/totals clear now, not seconds
+        // later in stopAllLocked.
+        exitIp = ""; exitCountry = ""; exitCity = "";
+        activePingMs = Health.PING_UNKNOWN;
+        upBytes = 0; downBytes = 0;
+        directUpBytes = 0; directDownBytes = 0;
+        zeroSpeeds();
         if (statusCode != ST_ERROR) {
             statusCode = ST_DISCONNECTED; statusArg = "";
         }
@@ -2112,14 +2247,19 @@ public class IcyVpnService extends VpnService {
 
     @Override
     public void onRevoke() {
-        generationSnapshot = generation.incrementAndGet();
-        stopAll(); stopForeground(true); stopSelf(); refreshSurfaces(); super.onRevoke();
+        int gen = generation.incrementAndGet();
+        generationSnapshot = gen;
+        // Async teardown: onRevoke runs on the main thread and
+        // engine stop can wait seconds (audit v2.52 ANR).
+        stopAllAsync(gen);
+        stopForeground(true); refreshSurfaces(); super.onRevoke();
     }
 
     @Override
     public void onDestroy() {
-        generationSnapshot = generation.incrementAndGet();
-        stopAll();
+        int gen = generation.incrementAndGet();
+        generationSnapshot = gen;
+        stopAllAsync(gen); // main-thread ANR guard (v2.52)
         if (netCallback != null) {
             try {
                 android.net.ConnectivityManager cm = getSystemService(
@@ -2146,38 +2286,48 @@ public class IcyVpnService extends VpnService {
         // A stats/exit thread racing Stop must not resurrect the
         // ongoing notification after stopForeground (audit v2.38).
         if (!running && statusCode != ST_CONNECTING) return;
+        int genAtBuild = generation.get();
         try {
             NotificationManager nm = getSystemService(NotificationManager.class);
-            if (nm != null) nm.notify(1, buildNotification(activeName));
+            android.app.Notification n = buildNotification(activeName);
+            // Stop during build bumps generation: never resurrect.
+            if (genAtBuild != generation.get()
+                    || (!running && statusCode != ST_CONNECTING)) return;
+            if (nm != null) nm.notify(1, n);
         } catch (Throwable ignored) {}
     }
 
     private Notification buildNotification(String name) {
+        // Resolve strings fresh in the chosen language: the
+        // service base context is wrapped once at attach, so a
+        // language change/import while running froze the old
+        // locale in every later notification (audit v2.54).
+        android.content.Context lc = L10n.wrap(this);
         String channelId = "icyng-vpn";
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null && Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(new NotificationChannel(channelId,
-                    getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW));
+                    lc.getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW));
         }
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-        PendingIntent openPi = PendingIntent.getActivity(this, 0,
-                new Intent(this, MainActivity.class), flags);
+        PendingIntent openPi = PendingIntent.getActivity(lc, 0,
+                new Intent(lc, MainActivity.class), flags);
         // Foreground-service PendingIntents (owner: restart button
         // did nothing): plain getService cannot start the FGS on
         // Android 12+ background restrictions.
         PendingIntent stopPi = Build.VERSION.SDK_INT >= 26
-                ? PendingIntent.getForegroundService(this, 1,
-                        new Intent(this, IcyVpnService.class)
+                ? PendingIntent.getForegroundService(lc, 1,
+                        new Intent(lc, IcyVpnService.class)
                                 .setAction(ACTION_STOP), flags)
-                : PendingIntent.getService(this, 1,
-                        new Intent(this, IcyVpnService.class)
+                : PendingIntent.getService(lc, 1,
+                        new Intent(lc, IcyVpnService.class)
                                 .setAction(ACTION_STOP), flags);
         PendingIntent restartPi = Build.VERSION.SDK_INT >= 26
-                ? PendingIntent.getForegroundService(this, 2,
-                        new Intent(this, IcyVpnService.class)
+                ? PendingIntent.getForegroundService(lc, 2,
+                        new Intent(lc, IcyVpnService.class)
                                 .setAction(ACTION_RESTART), flags)
-                : PendingIntent.getService(this, 2,
-                        new Intent(this, IcyVpnService.class)
+                : PendingIntent.getService(lc, 2,
+                        new Intent(lc, IcyVpnService.class)
                                 .setAction(ACTION_RESTART), flags);
 
         // Tidy notification (owner): status + speed only.
@@ -2187,15 +2337,15 @@ public class IcyVpnService extends VpnService {
         // core outbound stats (proxy-* and direct tags) with English
         // digits, never invented; direct is a real 0 when no direct
         // traffic flowed, not a placeholder dash.
-        String proxyLine = "proxy \u2193" + L10n.speed(this, downSpeed)
+        String proxyLine = lc.getString(R.string.notif_proxy) + " \u2193" + L10n.speed(this, downSpeed)
                 + " \u2191" + L10n.speed(this, upSpeed);
-        String directLine = "direct \u2193"
+        String directLine = lc.getString(R.string.notif_direct) + " \u2193"
                 + L10n.speed(this, directDownSpeed)
                 + " \u2191" + L10n.speed(this, directUpSpeed);
         String speedText = proxyLine + "\n" + directLine;
 
         Notification.Builder nb = Build.VERSION.SDK_INT >= 26
-                ? new Notification.Builder(this, channelId) : new Notification.Builder(this);
+                ? new Notification.Builder(lc, channelId) : new Notification.Builder(lc);
         if (showSpeed) {
             // BigText so both lines are really shown, not clipped
             // to the single collapsed line.
@@ -2203,15 +2353,20 @@ public class IcyVpnService extends VpnService {
                     .bigText(speedText));
         }
         return nb
-                .setContentTitle(name.isEmpty() ? getString(
+                .setContentTitle(lc.getString(
                         running && statusCode == ST_CONNECTED
                         ? R.string.notif_connected_title
-                        : R.string.notif_connecting_title) : name)
-                .setContentText(showSpeed ? speedText : name)
+                        : R.string.notif_connecting_title)
+                        + (name.isEmpty() ? "" : " — " + name))
+                .setContentText(showSpeed ? speedText
+                        : lc.getString(running
+                                && statusCode == ST_CONNECTED
+                                ? R.string.notif_connected_title
+                                : R.string.notif_connecting_title))
                 .setSmallIcon(R.drawable.ic_stat_orbit)
                 .setContentIntent(openPi)
-                .addAction(new Notification.Action.Builder(null, getString(R.string.notif_stop), stopPi).build())
-                .addAction(new Notification.Action.Builder(null, getString(R.string.notif_restart), restartPi).build())
+                .addAction(new Notification.Action.Builder(null, lc.getString(R.string.notif_stop), stopPi).build())
+                .addAction(new Notification.Action.Builder(null, lc.getString(R.string.notif_restart), restartPi).build())
                 .setColor(notificationAccent())
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

@@ -12,7 +12,7 @@ official core (hashes in NOTICES.md) or an original implementation.
 |---|---|---|
 | AndroidLibXrayLite (patterniha fork, submodule) | Xray core in-process: protocols, TUN, dialMode/finalMask, MASQUE/WARP | Same pinned core v26.12.27, unmodified `libv2ray.aar` (LGPL-3.0 wrapper / MPL-2.0 Xray-core), SHA-256 in NOTICES.md |
 | hev-socks5-tunnel (heiher, submodule, MIT) | TUN→SOCKS front-end (hev tun mode / root mode) | Not needed: the pinned Xray core owns the TUN inbound directly in IcyNG; no hev binary bundled |
-| Aether (patterniha fork in PattNG; CluvexStudio upstream) | MASQUE/WireGuard/gool/mim engine, Psiphon/Tor carriers, handshake-via, NAT64 | Pinned official Aether v2.5.0 (AGPL-3.0) unmodified as `libaether.so` child process. Tor/lyrebird removed by owner's decision: no lyrebird binary in any APK |
+| Aether (patterniha fork in PattNG; CluvexStudio upstream) | MASQUE/WireGuard/gool/mim engine, Psiphon carrier, handshake-via, NAT64 | Pinned official Aether v2.5.0 (AGPL-3.0) unmodified as `libaether.so` child process. Tor/lyrebird removed by owner's decision: no lyrebird binary in any APK |
 | psiphon-tunnel-core (Psiphon Inc., GPL-3.0) | Psiphon carrier inside Aether | Bundled unmodified as shipped in the Aether tarball (`libpsiphon.so`); official signed server list only, no copied lists; public release needs Psiphon's permission |
 | patterniha/Xray-core (PattN) | Windows Xray core with the same dialMode/MASQUE additions | Android side uses the same additions via AndroidLibXrayLite above; Windows IcyN is the other account's lane |
 | sing-box (SagerNet, GPL-3.0) | TUIC/NaiveProxy/AnyTLS/ShadowTLS | Pinned official v1.14.11 android binaries unmodified as `libsingbox.so` child process, hashes in NOTICES.md |

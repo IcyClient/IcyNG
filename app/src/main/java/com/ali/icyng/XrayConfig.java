@@ -344,6 +344,19 @@ public class XrayConfig {
             // Xray (audit v2.18): force loopback; LAN sharing is
             // our explicit option only.
             im.put("listen", "127.0.0.1");
+            if ("tunnel".equals(proto)) {
+                // Unauthenticated fixed-destination relay: its
+                // target must never be private/loopback (v2.48).
+                Object stObj2 = im.get("settings");
+                if (stObj2 instanceof java.util.Map) {
+                    Object addr = ((java.util.Map<?, ?>) stObj2)
+                            .get("address");
+                    if (addr != null && isUnsafeDnsHost(
+                            dnsHostOf(String.valueOf(addr))))
+                        throw new IllegalArgumentException(
+                                "custom config tunnel target private");
+                }
+            }
             // Imported socks/http/mixed inbounds (MITM/Serverless
             // mixed on 10808) get the session loopback credentials
             // too: forced loopback alone still let every app on
@@ -731,7 +744,18 @@ public class XrayConfig {
             Object settings = m.get("settings");
             if (!(settings instanceof java.util.Map)) continue;
             java.util.Map<?, ?> st = (java.util.Map<?, ?>) settings;
-            if (proto.equals("dns")) {
+            if (proto.equals("loopback")) {
+                throw new IllegalArgumentException(
+                        "custom config loopback outbound");
+            } else if (proto.equals("freedom")) {
+                // redirect silently sends TUN traffic to a chosen
+                // (possibly LAN/loopback) target (audit v2.48).
+                Object redirect = st.get("redirect");
+                if (redirect != null && !String.valueOf(redirect)
+                        .trim().isEmpty())
+                    throw new IllegalArgumentException(
+                            "custom config freedom redirect");
+            } else if (proto.equals("dns")) {
                 Object addr = st.get("address");
                 if (addr != null && isUnsafeDnsHost(
                         dnsHostOf(String.valueOf(addr))))
@@ -1406,11 +1430,15 @@ public class XrayConfig {
         }
         java.util.Map<String, Object> dom = new java.util.LinkedHashMap<>();
         dom.put("type", "field");
+        dom.put("inboundTag", java.util.Collections
+                .singletonList("tun-in"));
         dom.put("domain", java.util.Arrays.asList(
                 "geosite:category-ir", "domain:.ir"));
         dom.put("outboundTag", "direct");
         java.util.Map<String, Object> ip = new java.util.LinkedHashMap<>();
         ip.put("type", "field");
+        ip.put("inboundTag", java.util.Collections
+                .singletonList("tun-in"));
         ip.put("ip", java.util.Arrays.asList("geoip:ir"));
         ip.put("domainStrategy", "IPIfNonMatch");
         ip.put("outboundTag", "direct");
@@ -1936,10 +1964,60 @@ public class XrayConfig {
         String s = server == null ? "" : server.trim();
         if (s.isEmpty()) return allowEmpty;
         if (s.contains(" ") || s.length() > 512) return false;
+        // Real parse (audit v2.50): garbage, cleartext http://,
+        // userinfo, fragments and bad ports were saved and only
+        // failed at connect time.
+        String lower = s.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("http://")) return false;
         try {
-            normalizeDns(s, mode);
-            return true;
-        } catch (IllegalArgumentException e) {
+            String norm = normalizeDns(s, mode);
+            String nlow = norm.toLowerCase(Locale.ROOT);
+            if (nlow.startsWith("https://")
+                    || nlow.startsWith("h2c://")) {
+                java.net.URI u = new java.net.URI(norm);
+                return u.getHost() != null
+                        && u.getUserInfo() == null
+                        && u.getFragment() == null
+                        && (u.getPort() < 0
+                            || (u.getPort() >= 1
+                                && u.getPort() <= 65535));
+            }
+            String hostPort = norm;
+            for (String pre : new String[]{"udp://", "tcp://"}) {
+                if (nlow.startsWith(pre)) {
+                    hostPort = norm.substring(pre.length());
+                    break;
+                }
+            }
+            if (hostPort.contains("/") || hostPort.contains("#")
+                    || hostPort.contains("@")) return false;
+            String host = hostPort;
+            if (hostPort.startsWith("[")) {
+                int close = hostPort.indexOf(']');
+                if (close < 0) return false;
+                host = hostPort.substring(1, close);
+                String rest = hostPort.substring(close + 1);
+                if (!rest.isEmpty()) {
+                    if (!rest.startsWith(":")) return false;
+                    int port = Integer.parseInt(rest.substring(1));
+                    if (port < 1 || port > 65535) return false;
+                }
+                return Routing.expandIpv6(host) != null;
+            }
+            int colon = hostPort.lastIndexOf(':');
+            if (colon > 0 && hostPort.indexOf(':') == colon) {
+                host = hostPort.substring(0, colon);
+                int port = Integer.parseInt(
+                        hostPort.substring(colon + 1));
+                if (port < 1 || port > 65535) return false;
+            }
+            if (host.matches("[0-9.]+")) {
+                return Routing.ipv4ToLong(host) >= 0;
+            }
+            if (Routing.isIpLiteral(host)) return true;
+            return host.matches(
+                    "[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?");
+        } catch (Exception e) {
             return false;
         }
     }

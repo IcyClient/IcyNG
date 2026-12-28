@@ -676,7 +676,11 @@ public class Profile {
         if (hash >= 0) { u.fragment = sanitizeName(pctDecode(rest.substring(hash + 1))); rest = rest.substring(0, hash); }
         int q = rest.indexOf('?');
         if (q >= 0) { u.query = rest.substring(q + 1); rest = rest.substring(0, q); }
-        int at = rest.lastIndexOf('@');
+        // '@' inside the path must not split userinfo/host
+        // (audit v2.51): authority ends at the first '/'.
+        int slash0 = rest.indexOf('/');
+        String authority = slash0 >= 0 ? rest.substring(0, slash0) : rest;
+        int at = authority.lastIndexOf('@');
         String hostPort;
         if (at >= 0) { u.userinfo = rest.substring(0, at); hostPort = rest.substring(at + 1); }
         else hostPort = rest;
@@ -1238,7 +1242,7 @@ public class Profile {
                 }
                 // Imported private DNS/CDN endpoints leak DNS to
                 // the LAN resolver / probe loopback (audit v2.38).
-                if (privateEndpointHost(param("dns")))
+                if (privateEndpointList(param("dns")))
                     return "unsupported:psiphon-endpoint";
                 for (String k : new String[]{"cdnIps", "psiphon_cdn_ips",
                         "cdnSni", "psiphon_cdn_sni"})
@@ -1358,7 +1362,9 @@ public class Profile {
                         "psiphonTactics", "psiphon_config");
                 if (tacticsSmugglesProxy(tactics))
                     return "unsupported:psiphon-tactics";
-                for (String k : new String[]{"dns", "api_address",
+                if (privateEndpointList(param("dns")))
+                    return "unsupported:aether-endpoint";
+                for (String k : new String[]{"api_address",
                         "apiAddress", "api-address", "api_sni", "apiSni",
                         "api_host", "apiHost"}) {
                     if (privateEndpointHost(param(k)))
@@ -1897,6 +1903,17 @@ public class Profile {
                 if (p.stripUserDnsOutside()) p.refreshId();
                 out.add(p);
             }
+            // Mixed paste: share links alongside the WG conf
+            // are parsed too, not discarded (audit v2.51).
+            ImportResult manyWg = parseManyResult(t);
+            for (Profile q : manyWg.profiles) {
+                boolean dup = false;
+                for (Profile have : out) {
+                    if (have.id.equals(q.id)) { dup = true; break; }
+                }
+                if (!dup) out.add(q);
+            }
+            if (manyWg.truncated) res.truncated = true;
             return res;
         }
         ImportResult many = parseManyResult(t);

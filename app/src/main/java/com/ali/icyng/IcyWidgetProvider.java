@@ -20,7 +20,11 @@ public class IcyWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context context, AppWidgetManager mgr, int[] ids) {
-        for (int id : ids) mgr.updateAppWidget(id, buildViews(context, mgr, id));
+        // One stale id must not block the rest (audit v2.50).
+        for (int id : ids) {
+            try { mgr.updateAppWidget(id, buildViews(context, mgr, id)); }
+            catch (Throwable ignored) {}
+        }
     }
 
     @Override
@@ -52,7 +56,15 @@ public class IcyWidgetProvider extends AppWidgetProvider {
                 startSvc(context, IcyVpnService.ACTION_TOGGLE);
             }
         }
-        refreshAll(context);
+        // super.onReceive already dispatched APPWIDGET_UPDATE /
+        // options-changed to onUpdate; refreshing all again was
+        // duplicate RemoteViews work (audit v2.50).
+        if (!AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(action)
+                && !AppWidgetManager
+                        .ACTION_APPWIDGET_OPTIONS_CHANGED
+                        .equals(action)) {
+            refreshAll(context);
+        }
     }
 
     private void startSvc(Context context, String action) {
@@ -62,14 +74,23 @@ public class IcyWidgetProvider extends AppWidgetProvider {
     }
 
     public static void refreshAll(Context context) {
-        try {
-            AppWidgetManager mgr = AppWidgetManager.getInstance(context);
-            for (Class<?> cls : new Class<?>[]{IcyWidgetProvider.class,
-                    Small.class, Large.class, XLarge.class}) {
-                int[] ids = mgr.getAppWidgetIds(new ComponentName(context, cls));
-                for (int id : ids) mgr.updateAppWidget(id, buildViews(context, mgr, id));
+        AppWidgetManager mgr;
+        try { mgr = AppWidgetManager.getInstance(context); }
+        catch (Throwable ignored) { return; }
+        for (Class<?> cls : new Class<?>[]{IcyWidgetProvider.class,
+                Small.class, Large.class, XLarge.class}) {
+            int[] ids;
+            try {
+                ids = mgr.getAppWidgetIds(
+                        new ComponentName(context, cls));
+            } catch (Throwable ignored) { continue; }
+            for (int id : ids) {
+                try {
+                    mgr.updateAppWidget(id,
+                            buildViews(context, mgr, id));
+                } catch (Throwable ignored) {}
             }
-        } catch (Throwable ignored) {}
+        }
     }
 
     static RemoteViews buildViews(Context raw, AppWidgetManager mgr, int id) {
@@ -108,12 +129,10 @@ public class IcyWidgetProvider extends AppWidgetProvider {
         if (themeStore.getBool("dynamicColor", false)
                 && android.os.Build.VERSION.SDK_INT >= 31) {
             try {
-                accent = raw.getColor(dark
-                        ? android.R.color.system_accent1_200
-                        : android.R.color.system_accent1_600);
-                accent2 = raw.getColor(dark
-                        ? android.R.color.system_accent2_200
-                        : android.R.color.system_accent2_600);
+                // Fixed dark widget background: always light
+                // accent shades, even in light appearance (v2.48).
+                accent = raw.getColor(android.R.color.system_accent1_200);
+                accent2 = raw.getColor(android.R.color.system_accent2_200);
             } catch (Throwable ignored) {}
         }
         rv.setTextColor(R.id.widget_status, tp.text);
@@ -181,8 +200,10 @@ public class IcyWidgetProvider extends AppWidgetProvider {
                     + " \u2191"
                     + L10n.speed(ctx, IcyVpnService.directUpSpeed)
                     + "  •  " + L10n.duration(ctx, dur)
-                    + "  •  ↓" + L10n.bytes(ctx, IcyVpnService.downBytes)
-                    + " ↑" + L10n.bytes(ctx, IcyVpnService.upBytes);
+                    + "  •  ↓" + L10n.bytes(ctx, IcyVpnService.downBytes
+                            + IcyVpnService.directDownBytes)
+                    + " ↑" + L10n.bytes(ctx, IcyVpnService.upBytes
+                            + IcyVpnService.directUpBytes);
         } else {
             speedLine = ctx.getString(R.string.app_name);
         }

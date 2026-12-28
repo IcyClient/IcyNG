@@ -722,28 +722,45 @@ public class Store {
     public void remapLegacyProfileIds() {
         try {
             StoreData.Data d = loadData();
-            java.util.Map<String, String> map = new java.util.HashMap<>();
-            for (Profile p : d.profiles) map.put(p.computeLegacyId(), p.id);
-            for (Profile p : d.freeProfiles) map.put(p.computeLegacyId(), p.id);
-            if (map.isEmpty()) return;
+            // Unambiguous only (audit v2.53): last-wins map could
+            // remap selection/chain/favorites to a wrong server,
+            // and a current canonical id must never be remapped.
+            java.util.Map<String, String> map =
+                    StoreData.unambiguousLegacyMap(
+                            d.profiles, d.freeProfiles);
+            java.util.Set<String> ambiguous =
+                    StoreData.legacyAmbiguousIds(
+                            d.profiles, d.freeProfiles);
+            java.util.Set<String> canonical =
+                    new java.util.HashSet<>();
+            for (Profile pr : d.profiles) canonical.add(pr.id);
+            for (Profile pr : d.freeProfiles) canonical.add(pr.id);
+            if (map.isEmpty() && ambiguous.isEmpty()) return;
             SharedPreferences.Editor e = sp.edit();
             boolean dirty = false;
             for (String key : new String[]{"selected", "chainProfileId"}) {
                 String cur = getStr(key, "");
-                if (map.containsKey(cur) && !map.get(cur).equals(cur)) {
+                if (canonical.contains(cur)) continue;
+                if (ambiguous.contains(cur)) {
+                    e.putString(key, ""); dirty = true;
+                } else if (map.containsKey(cur)
+                        && !map.get(cur).equals(cur)) {
                     e.putString(key, map.get(cur)); dirty = true;
                 }
             }
             String fav = getStr("favoriteIds", "");
             if (!fav.isEmpty()) {
-                StringBuilder nb = new StringBuilder();
+                java.util.LinkedHashSet<String> out =
+                        new java.util.LinkedHashSet<>();
                 for (String id : fav.split(",")) {
                     if (id.isEmpty()) continue;
-                    if (nb.length() > 0) nb.append(',');
-                    nb.append(map.getOrDefault(id, id));
+                    if (canonical.contains(id)) out.add(id);
+                    else if (!ambiguous.contains(id))
+                        out.add(map.getOrDefault(id, id));
                 }
-                if (!nb.toString().equals(fav)) {
-                    e.putString("favoriteIds", nb.toString()); dirty = true;
+                String joined = String.join(",", out);
+                if (!joined.equals(fav)) {
+                    e.putString("favoriteIds", joined); dirty = true;
                 }
             }
             if (dirty) e.commit();
@@ -840,7 +857,7 @@ public class Store {
         o.observatoryIntervalSec = getInt("observatoryInterval", 180);
         o.probeUrl = getStr("realDelayUrl", o.probeUrl);
         if (getBool("dynamicPort", false)) {
-            o.socksPort = 20000 + (int) (Math.random() * 20000);
+            o.socksPort = 20000 + new java.security.SecureRandom().nextInt(20000);
             o.httpPort = o.socksPort + 1;
         }
         // Stored values from an older version are clamped, never a

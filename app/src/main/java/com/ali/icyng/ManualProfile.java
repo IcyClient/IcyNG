@@ -183,6 +183,47 @@ public final class ManualProfile {
             case "tuic": case "naive": case "anytls": case "shadowtls":
                 if (trim(f.credential).isEmpty()) e.add("credential");
                 break;
+            case "custom":
+                // Creation via editor (audit v2.53): the raw JSON
+                // may come from the credential field when there is
+                // no existing rawConfig extra param yet.
+                // Credential field is the raw JSON and wins over
+                // a stale extraParams copy (audit v2.54).
+                String rawCustom = trim(f.credential);
+                if (rawCustom.isEmpty()) rawCustom =
+                        f.extraParams.getOrDefault("rawConfig", "");
+                if (trim(rawCustom).isEmpty()) {
+                    e.add("rawConfig");
+                } else {
+                    try {
+                        java.util.Map<String, Object> cfg =
+                                MiniJson.parseObject(trim(rawCustom));
+                        Object in = cfg.get("inbounds");
+                        Object out = cfg.get("outbounds");
+                        boolean shape = trim(rawCustom).length() <= 1048576
+                                && in instanceof java.util.List
+                                && !((java.util.List<?>) in).isEmpty()
+                                && out instanceof java.util.List
+                                && !((java.util.List<?>) out).isEmpty();
+                        if (shape) {
+                            for (Object o : (java.util.List<?>) in)
+                                if (!(o instanceof java.util.Map))
+                                    shape = false;
+                            for (Object o : (java.util.List<?>) out) {
+                                if (!(o instanceof java.util.Map)
+                                        || (trim(MiniJson.str(
+                                            (java.util.Map<String, Object>) o,
+                                            "protocol", "")).isEmpty()
+                                            && trim(MiniJson.str(
+                                            (java.util.Map<String, Object>) o,
+                                            "type", "")).isEmpty()))
+                                    shape = false;
+                            }
+                        }
+                        if (!shape) e.add("rawConfig");
+                    } catch (Exception ex) { e.add("rawConfig"); }
+                }
+                break;
             default:
                 break; // socks/http: username/password optional
         }
@@ -218,11 +259,18 @@ public final class ManualProfile {
     public static String build(Fields f) {
         if (!validate(f).isEmpty()) return "";
         if (norm(f.protocol).equals("custom")) {
-            String raw = f.extraParams.getOrDefault("rawConfig", "");
+            String raw = trim(f.credential);
+            if (raw.isEmpty())
+                raw = f.extraParams.getOrDefault("rawConfig", "");
             // Rename inside the JSON so the edit really applies.
             try {
                 java.util.Map<String, Object> cfg = MiniJson.parseObject(raw);
-                if (!trim(f.name).isEmpty()) cfg.put("remarks", trim(f.name));
+                if (!trim(f.name).isEmpty()) {
+                    cfg.put("remarks", trim(f.name));
+                    cfg.remove("name");
+                } else {
+                    cfg.remove("remarks"); cfg.remove("name");
+                }
                 return MiniJson.stringify(cfg);
             } catch (Exception e) {
                 return "";
@@ -472,6 +520,17 @@ public final class ManualProfile {
         f.extraParams.putAll(p.params);
         java.util.function.Consumer<String> used =
                 k -> f.extraParams.remove(k);
+        if ("custom".equals(norm(p.protocol))) {
+            // Raw JSON lives in the credential field; kind/
+            // variant/min-version are re-derived from it on
+            // save, so showing them as editable extras beside
+            // an empty credential field was dead UI (v2.54).
+            f.credential = p.param("rawConfig");
+            used.accept("rawConfig");
+            // customKind/customVariant/coreMinVersion stay in
+            // extraParams: hidden in the editor, preserved and
+            // reapplied on save (not all are re-derivable).
+        }
         switch (norm(p.protocol)) {
             case "vmess": case "vless":
                 f.uuid = p.credential;
@@ -501,6 +560,8 @@ public final class ManualProfile {
                 f.sni = p.param("sni"); used.accept("sni");
                 f.credential = p.credential;
                 break;
+            case "custom":
+                break; // credential already holds rawConfig
             default:
                 f.credential = p.credential;
                 break;
@@ -587,12 +648,37 @@ public final class ManualProfile {
      * subscription refresh can never silently overwrite the edit;
      * ping results are reset because the endpoint may have changed.
      */
+    static int compareVersion(String a, String b) {
+        String[] x = trim(a).split("\\."), y = trim(b).split("\\.");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            int xi = i < x.length ? Profile.parseInt(x[i]) : 0;
+            int yi = i < y.length ? Profile.parseInt(y[i]) : 0;
+            if (xi != yi) return Integer.compare(xi, yi);
+        }
+        return 0;
+    }
+
     public static Profile toEditedProfile(Fields f) {
         String link = build(f);
         if (link.isEmpty()) return null;
         List<Profile> found = Profile.parseImport(link);
         if (found.isEmpty() || !found.get(0).isConnectable()) return null;
         Profile p = found.get(0);
+        if ("custom".equals(norm(f.protocol))) {
+            for (String k : new String[]{"customKind",
+                    "customVariant"}) {
+                String old = trim(f.extraParams.getOrDefault(k, ""));
+                if (!old.isEmpty() && p.param(k).isEmpty())
+                    p.params.put(k, old);
+            }
+            String oldMin = trim(f.extraParams.getOrDefault(
+                    "coreMinVersion", ""));
+            if (!oldMin.isEmpty()
+                    && compareVersion(oldMin,
+                        p.param("coreMinVersion")) > 0)
+                p.params.put("coreMinVersion", oldMin);
+            p.refreshId();
+        }
         // ShadowTLS has no share-link scheme the parser accepts; its
         // raw link is the editable shadowtls:// form built above.
         p.manual = true;

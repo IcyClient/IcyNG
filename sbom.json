@@ -1,0 +1,393 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "116ba398d5fd83fd95732293a233ba5a5c25753620f1678ccbd096501cef72a1"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "AGPL-3.0"
+          }
+        }
+      ],
+      "name": "Aether",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "arm64-v8a"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libaether.so"
+        },
+        {
+          "name": "icyng:size",
+          "value": "19508984"
+        }
+      ],
+      "type": "library",
+      "version": "2.5.0"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b6921388b87109837f2ee60504de6854259ae4276a085e4922f300e15e20ebcc"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0"
+          }
+        }
+      ],
+      "name": "psiphon-tunnel-core (via Aether)",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "arm64-v8a"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libpsiphon.so"
+        },
+        {
+          "name": "icyng:size",
+          "value": "23043224"
+        }
+      ],
+      "type": "library",
+      "version": "bundled"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "960cd51101f59ebce8e6007a28b64a34ab1ab414a6c863b72e5b96b3b34701d6"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0"
+          }
+        }
+      ],
+      "name": "sing-box",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "arm64-v8a"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libsingbox.so"
+        },
+        {
+          "name": "icyng:size",
+          "value": "74286872"
+        }
+      ],
+      "type": "library",
+      "version": "1.14.11"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5848b79c6a691f088cd09989031ea5dce1108ab35f40ac6085d7ecbfe32530a6"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "AGPL-3.0"
+          }
+        }
+      ],
+      "name": "Aether",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "armeabi-v7a"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libaether.so"
+        },
+        {
+          "name": "icyng:size",
+          "value": "13843852"
+        }
+      ],
+      "type": "library",
+      "version": "2.5.0"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "970015b85c363127e8b8380f8311847571837e188b3a82844fa28dc864598045"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0"
+          }
+        }
+      ],
+      "name": "psiphon-tunnel-core (via Aether)",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "armeabi-v7a"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libpsiphon.so"
+        },
+        {
+          "name": "icyng:size",
+          "value": "22387224"
+        }
+      ],
+      "type": "library",
+      "version": "bundled"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "700f107db13f33d0d1f48a38fe0fb9420d74747af04f849857a70fb6125156c0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0"
+          }
+        }
+      ],
+      "name": "sing-box",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "armeabi-v7a"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libsingbox.so"
+        },
+        {
+          "name": "icyng:size",
+          "value": "69244620"
+        }
+      ],
+      "type": "library",
+      "version": "1.14.11"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b14b26784181e6c27cf2b1a0314934f7ccdf9010b8e5eb23745678b3d681dec7"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0"
+          }
+        }
+      ],
+      "name": "sing-box",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "x86"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libsingbox.so"
+        },
+        {
+          "name": "icyng:size",
+          "value": "70914276"
+        }
+      ],
+      "type": "library",
+      "version": "1.14.11"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a58d55fbb3d0bf518783bc8705b14095a6596aeee13cecb14db17b0061bef6b0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "AGPL-3.0"
+          }
+        }
+      ],
+      "name": "Aether",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "x86_64"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libaether.so"
+        },
+        {
+          "name": "icyng:size",
+          "value": "21557520"
+        }
+      ],
+      "type": "library",
+      "version": "2.5.0"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4b96a64c247eba012303dbe49a9661e9ecd9029aae26d28a8ca8d5ffb3aa612b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0"
+          }
+        }
+      ],
+      "name": "psiphon-tunnel-core (via Aether)",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "x86_64"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libpsiphon.so"
+        },
+        {
+          "name": "icyng:size",
+          "value": "24708472"
+        }
+      ],
+      "type": "library",
+      "version": "bundled"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c135b97e52777769438479c99b9b315dec8baf56b29f7d3aec70d1ba5fcf8ea7"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0"
+          }
+        }
+      ],
+      "name": "sing-box",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "x86_64"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libsingbox.so"
+        },
+        {
+          "name": "icyng:size",
+          "value": "79266968"
+        }
+      ],
+      "type": "library",
+      "version": "1.14.11"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b3de4fd0ba66d2d4a0cff38cb9cf3e2e4a4bafd372106be0cc04d4bf1b7826b8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "LGPL-3.0/MPL-2.0"
+          }
+        }
+      ],
+      "name": "AndroidLibXrayLite / Xray-core",
+      "properties": [
+        {
+          "name": "icyng:file",
+          "value": "app/libs/libv2ray.aar"
+        },
+        {
+          "name": "icyng:size",
+          "value": "61760651"
+        }
+      ],
+      "type": "library",
+      "version": "26.12.27"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "ZXing core",
+      "properties": [
+        {
+          "name": "icyng:file",
+          "value": "app/libs/zxing-core.jar"
+        },
+        {
+          "name": "icyng:size",
+          "value": "607650"
+        }
+      ],
+      "type": "library",
+      "version": "3.5.3"
+    }
+  ],
+  "metadata": {
+    "component": {
+      "name": "IcyNG",
+      "type": "application"
+    },
+    "tools": [
+      {
+        "name": "tools/generate-sbom.py"
+      }
+    ]
+  },
+  "specVersion": "1.5"
+}

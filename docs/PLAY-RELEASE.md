@@ -19,7 +19,7 @@ would reset it, so the key must never change.
 
 ## Fixed in the app
 
-- targetSdk 36, compileSdk 36, minSdk 24 (v2.13). Edge-to-edge insets
+- targetSdk 36, compileSdk 36, minSdk 24. Edge-to-edge insets
   handled; light/dark system-bar icons via WindowInsetsController;
   predictive back enabled (`enableOnBackInvokedCallback`), no
   `onBackPressed` override to break.

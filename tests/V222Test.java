@@ -145,9 +145,9 @@ public class V222Test {
 
         // Updater host allowlist rejects before any network use.
         boolean rejectedHttp = false, rejectedHost = false;
-        try { Updater.openGithub("http://github.com/x"); }
+        try { Updater.githubRedirect("http://github.com/x",200,null); }
         catch (Exception e) { rejectedHttp = true; }
-        try { Updater.openGithub("https://evil.example.com/x"); }
+        try { Updater.githubRedirect("https://evil.example.com/x",200,null); }
         catch (Exception e) { rejectedHost = true; }
         check("updater-https-only", rejectedHttp);
         check("updater-host-allowlist", rejectedHost);

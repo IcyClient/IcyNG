@@ -89,6 +89,8 @@
     <string name="orbit_cd">دکمه اتصال IcyNG</string>
 
     <string name="notif_channel">IcyNG VPN</string>
+    <string name="notif_proxy">پروکسی</string>
+    <string name="notif_direct">مستقیم</string>
     <string name="notif_stop">قطع</string>
 
     <string name="log_invalid_config">کانفیگ نامعتبر</string>
@@ -179,6 +181,7 @@
 
     <string name="update_repo_hint">مخزن گیت‌هاب (owner/name) — خالی یعنی بررسی آپدیت خاموش</string>
     <string name="update_check">بررسی آپدیت</string>
+    <string name="update_checking">در حال بررسی آپدیت…</string>
     <string name="update_disabled">بررسی آپدیت خاموش است: اول مخزن گیت‌هاب را تنظیم کن.</string>
     <string name="update_up_to_date">روی آخرین نسخه هستی (%1$s).</string>
     <string name="update_available">آپدیت موجود است: %1$s</string>
@@ -243,6 +246,7 @@
     <string name="sub_allow_insecure_http">اجازه اشتراک HTTP ناامن</string>
     <string name="sub_edit_duplicate">اشتراک دیگری همین لینک را دارد</string>
     <string name="sub_edit_invalid">یک لینک اشتراک معتبر HTTPS وارد کنید.</string>
+    <string name="sub_delete_confirm">اشتراک %1$s و %2$s ایستگاه آن حذف شود؟ ایستگاه انتخاب‌شده به‌صورت دستی نگه داشته می‌شود.</string>
     <string name="sub_deleted">اشتراک حذف شد (ایستگاه‌هایش حذف شدند، به‌جز انتخاب‌شده).</string>
     <string name="sub_auto_update">به‌روزرسانی خودکار این اشتراک</string>
     <string name="sub_device_limit">سقف دستگاه: %1$s</string>
@@ -625,6 +629,7 @@
     <string name="ae_err_sni">SNI ماسک معتبر نیست. auto بگذار، یک گزینه SNI انتخاب کن یا نام را اصلاح کن.</string>
     <string name="ae_err_api_sni">SNI API نام معتبر نیست. یک گزینه انتخاب کن یا برای پیش‌فرض خالی بگذار.</string>
     <string name="ae_err_cdn_sni">SNI جلوی CDN نام معتبر نیست. یک گزینه انتخاب کن یا آن را اصلاح کن.</string>
+    <string name="ae_err_warp_key">قالب کلید WARP نامعتبر است. کلید base64 وایرگارد یا کلید MASQUE P-256 وارد کن و مطمئن شو جفت کلید با هم می‌خواند.</string>
     <string name="ae_err_generic">فیلد مشخص‌شده را بررسی کن و دوباره تلاش کن.</string>
     <string name="ae_err_fragment_dialmode">تکه‌تکه‌سازی و dialMode با هم نمی‌شوند. یکی را خاموش کن.</string>
     <string name="ae_err_bundled">موتور رسمی همیشه از فهرست داخلی سایفون شروع می‌کند؛ آن گزینه را دوباره روشن کن.</string>
@@ -632,6 +637,8 @@
     <string name="profile_edit">ویرایش کانفیگ</string>
     <string name="edit_config_title">ویرایش کانفیگ %1$s</string>
     <string name="manual_credential">مشخصه ورود</string>
+    <string name="manual_raw_json">JSON خام کانفیگ</string>
+    <string name="manual_raw_json_desc">JSON کامل با inbounds و outbounds.</string>
     <string name="manual_credential_desc">UUID/رمز/نام کاربری همین کانفیگ، دقیقاً همان‌طور که داده شده.</string>
     <string name="manual_extra_param">پارامتر: %1$s</string>
     <string name="manual_extra_param_desc">پارامتر ذخیره‌شده همین کانفیگ؛ ویرایش یا خالی کن. خالی یعنی حذف.</string>

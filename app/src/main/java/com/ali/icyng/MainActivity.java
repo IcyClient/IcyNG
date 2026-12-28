@@ -270,7 +270,7 @@ public class MainActivity extends Activity {
         safeStart = getIntent() != null
                 && getIntent().getBooleanExtra("safeStart", false);
         if (savedInstanceState != null && !safeStart) {
-            tab = Math.max(0, Math.min(4, savedInstanceState.getInt("tab", 0)));
+            tab = Math.max(0, Math.min(5, savedInstanceState.getInt("tab", 0))); // 6 tabs incl. Update (v2.51)
             String q = savedInstanceState.getString("serverQuery", "");
             serverQuery = q == null ? ""
                     : q.substring(0, Math.min(q.length(), 200));
@@ -317,7 +317,7 @@ public class MainActivity extends Activity {
                         System.currentTimeMillis(),
                         store.getLong("updateIntervalHours", 24))) {
                     handler.post(() -> { try {
-                        checkUpdate(store.getStr("updateRepo", ""), true);
+                        checkUpdate(store.getStr("updateRepo", Updater.DEFAULT_REPO), true);
                     } catch (Throwable ignored2) {} });
                 }
             } catch (Throwable ignored) {}
@@ -786,6 +786,9 @@ public class MainActivity extends Activity {
      */
     Dialog sheet(String title, View body,
                  java.util.function.BooleanSupplier onSave, boolean tall) {
+        // Async completions can post after destroy (backup
+        // decrypt): showing then crashes BadToken (audit v2.50).
+        if (!alive()) return null;
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout root = new LinearLayout(this);
@@ -1111,22 +1114,16 @@ public class MainActivity extends Activity {
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(12), dp(2), dp(12), dp(10)); // tidy: no wasted space
-        ScrollView scroll = null;
-        if (tab == 0) {
-            // Fixed home (owner): NO ScrollView at all — the page
-            // cannot move up/down; it adapts to the phone size
-            // (OrbitView scales from screen height, config chips
-            // scroll horizontally inside their own row).
-            mainScroll = null;
-            root.addView(content, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        } else {
-            scroll = new ScrollView(this);
-            mainScroll = scroll;
-            scroll.addView(content);
-            root.addView(scroll, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        }
+        // Scrollable home (owner): the whole page, traffic card
+        // included, scrolls vertically so every value is fully
+        // reachable on any phone size / font scale. fillViewport
+        // keeps short content filling the page when it fits.
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        mainScroll = scroll;
+        scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // Bottom navigation: floating rounded pill bar (modern
         // Android / One UI / iOS style), icon + label per tab,
@@ -1197,8 +1194,12 @@ public class MainActivity extends Activity {
         else showHelp();
         if (tabChanged) {
             lastAnimatedTab = tab;
-            animatePageIn();
-            staggerIn(content, 9);
+            // Home scrolls (owner) but keeps no page-in/stagger
+            // entry animation; only the user's scroll moves it.
+            if (tab != 0) {
+                animatePageIn();
+                staggerIn(content, 9);
+            }
             if (savedScrollY > 0 && scroll != null) {
                 final int y = savedScrollY;
                 savedScrollY = 0;
@@ -1360,7 +1361,7 @@ public class MainActivity extends Activity {
         content.addView(serverCard);
         statusView = statusPill;
         // Update banner leads to the update tab (owner).
-        String pendingUpdate = store.getStr("pendingUpdateTag", "");
+        String pendingUpdate = validPendingUpdateTag();
         if (!pendingUpdate.isEmpty()) {
             Button banner = btn(getString(R.string.update_available,
                     pendingUpdate), P.teal, Color.WHITE);
@@ -1377,7 +1378,21 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setPadding(dp(2), dp(4), dp(2), dp(4));
-            for (Profile pr : profiles) {
+            // Cap home chips (audit v2.53): thousands of views
+            // janked Home; selected always included, rest in Servers.
+            // Dedupe by id (audit v2.54): duplicate ids showed
+            // twin chips and inflated the +N count.
+            java.util.List<Profile> uniqueProfiles = new ArrayList<>();
+            java.util.Set<String> seenChipIds = new java.util.HashSet<>();
+            for (Profile pr : profiles)
+                if (seenChipIds.add(pr.id)) uniqueProfiles.add(pr);
+            java.util.List<Profile> chipProfiles = new ArrayList<>();
+            for (Profile pr : uniqueProfiles) {
+                if (chipProfiles.size() < 50) chipProfiles.add(pr);
+                else if (selected != null && selected.id.equals(pr.id))
+                    chipProfiles.add(pr);
+            }
+            for (Profile pr : chipProfiles) {
                 boolean sel = selected != null
                         && selected.id.equals(pr.id);
                 Button chipBtn = compactBtn(btn(pr.name,
@@ -1409,6 +1424,15 @@ public class MainActivity extends Activity {
                 });
                 row.addView(chipBtn);
             }
+            if (uniqueProfiles.size() > chipProfiles.size()) {
+                Button more = compactBtn(btn("+" + fmtNum(
+                        uniqueProfiles.size() - chipProfiles.size()),
+                        P.surface2, P.teal), 13);
+                more.setLayoutParams(new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)));
+                more.setOnClickListener(v -> { tab = 1; buildShell(); });
+                row.addView(more);
+            }
             hs.addView(row);
             content.addView(hs);
         }
@@ -1435,11 +1459,12 @@ public class MainActivity extends Activity {
                 R.string.stat_download, R.string.stat_upload,
                 R.string.stat_traffic};
         statValues = new TextView[statLabels.length];
-        // Balanced grid (owner photo): duration|ping,
-        // download|upload, traffic full width. The old 3x2 grid
-        // squeezed upload/traffic into third-width cells and
-        // ellipsized their values away.
-        int[][] statRows = {{0, 1}, {2, 3}, {4}};
+        // Like before (owner): duration|ping|download,
+        // upload|traffic (traffic wider, weight 1.4), then the
+        // full-width exit-IP row below. All six values complete
+        // and readable (autosize shrink, never ellipsize); the
+        // home page scrolls so the whole card stays reachable.
+        int[][] statRows = {{0, 1, 2}, {3, 4}};
         for (int[] statRow : statRows) {
             LinearLayout r = new LinearLayout(this);
             r.setOrientation(LinearLayout.HORIZONTAL);
@@ -1476,7 +1501,8 @@ public class MainActivity extends Activity {
                     cell.setOnClickListener(v -> measureHomePing());
                 }
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT,
+                        i == 4 ? 1.4f : 1f);
                 clp.setMargins(dp(3), dp(3), dp(3), dp(3));
                 r.addView(cell, clp);
             }
@@ -1593,11 +1619,15 @@ public class MainActivity extends Activity {
                     + " ↑" + fmtBytes(IcyVpnService.upBytes
                             + IcyVpnService.directUpBytes));
             if (exitView != null) {
+                // Real measured exit only: when the check service
+                // gave an IP but no place, say unknown honestly
+                // instead of implying the chosen country (v2.47).
                 setTextIfChanged(exitView, IcyVpnService.exitIp.isEmpty() ? "—"
                         : IcyVpnService.exitIp
                                 + (IcyVpnService.exitCity.isEmpty()
                                         && IcyVpnService.exitCountry.isEmpty()
-                                        ? "" : " ("
+                                        ? " (" + getString(R.string.unknown) + ")"
+                                        : " ("
                                         + (IcyVpnService.exitCity.isEmpty()
                                                 ? "" : IcyVpnService.exitCity + ", ")
                                         + IcyVpnService.exitCountry + ")"));
@@ -1718,6 +1748,10 @@ public class MainActivity extends Activity {
             }).start();
         } else if (req == 79 && res == RESULT_OK && data != null
                 && data.getData() != null) {
+            if (serviceBusy()) {
+                toast(getString(R.string.asset_busy_disconnect));
+                return;
+            }
             final android.net.Uri uri = data.getData();
             new Thread(() -> {
                 String name = "asset.bin";
@@ -1771,6 +1805,7 @@ public class MainActivity extends Activity {
             final android.net.Uri uri = data.getData();
             final String env = pendingBackupEnv;
             pendingBackupEnv = null;
+            backupExportInFlight.set(false);
             new Thread(() -> {
                 boolean ok = false;
                 try (java.io.OutputStream out = getContentResolver()
@@ -1791,6 +1826,7 @@ public class MainActivity extends Activity {
             // sensitive flag + size cap, never a crash (audit v2.27).
             String env = pendingBackupEnv;
             pendingBackupEnv = null;
+            backupExportInFlight.set(false);
             if (env != null) {
                 copySensitive(env);
                 toast(getString(R.string.backup_exported));
@@ -1811,6 +1847,8 @@ public class MainActivity extends Activity {
                     }
                     String text = new String(bos.toByteArray(),
                             java.nio.charset.StandardCharsets.UTF_8).trim();
+                    if (text.isEmpty())
+                        throw new java.io.IOException("empty backup file");
                     handler.post(() -> promptText(R.string.backup_import,
                             R.string.backup_password_hint, "", true,
                             pass -> new Thread(() -> {
@@ -1822,6 +1860,8 @@ public class MainActivity extends Activity {
                                         throw new Exception("corrupt backup");
                                     StoreData.Data incoming =
                                             StoreData.decode(payload);
+                                    if (StoreData.isEmptyBackup(incoming))
+                                        throw new Exception("empty backup");
                                     final StoreData.Data incomingF = incoming;
                                     handler.post(() -> confirmSheet(
                                             getString(R.string.backup_import),
@@ -1939,31 +1979,31 @@ public class MainActivity extends Activity {
                 int exitPort = IcyVpnService.sessionSocksPort > 0
                         ? IcyVpnService.sessionSocksPort
                         : store.getInt("socksPort", 10808);
-                Proxy proxy = new Proxy(Proxy.Type.SOCKS, new InetSocketAddress("127.0.0.1", exitPort));
-                HttpURLConnection c = (HttpURLConnection) new URL(
-                        store.getStr("connInfoUrl","https://www.cloudflare.com/cdn-cgi/trace")).openConnection(proxy);
-                c.setConnectTimeout(10000); c.setReadTimeout(10000);
-                StringBuilder body = new StringBuilder();
-                try (BufferedReader r = new BufferedReader(
-                        new InputStreamReader(c.getInputStream()))) {
-                    String line;
-                    while ((line = r.readLine()) != null) body.append(line).append('\n');
+                // Domain-form SOCKS + ephemeral pair (audit
+                // v2.49): no local DNS for the exit-IP host.
+                Health.SocksHttpResponse er = Health.fetchViaSocks(
+                        exitPort,
+                        IcyVpnService.sessionLoopbackUser,
+                        IcyVpnService.sessionLoopbackPass,
+                        store.getStr("connInfoUrl",
+                        "https://www.cloudflare.com/cdn-cgi/trace"),
+                        null, 10000, 65536);
+                if (er.status < 200 || er.status >= 300) {
+                    throw new Exception("HTTP " + er.status);
                 }
+                StringBuilder body = new StringBuilder(
+                        new String(er.body, "UTF-8"));
                 ExitInfo.Result info = ExitInfo.parse(body.toString());
                 if (!info.hasIp()) throw new Exception("no exit IP in response");
                 try {
-                    HttpURLConnection c2 = (HttpURLConnection) new URL(
-                            "https://ipapi.co/json/").openConnection(proxy);
-                    c2.setConnectTimeout(10000);
-                    c2.setReadTimeout(10000);
-                    StringBuilder b2 = new StringBuilder();
-                    try (BufferedReader r = new BufferedReader(
-                            new InputStreamReader(c2.getInputStream()))) {
-                        String line;
-                        while ((line = r.readLine()) != null) {
-                            b2.append(line).append('\n');
-                        }
-                    }
+                    Health.SocksHttpResponse er2 =
+                            Health.fetchViaSocks(exitPort,
+                            IcyVpnService.sessionLoopbackUser,
+                            IcyVpnService.sessionLoopbackPass,
+                            "https://ipapi.co/json/",
+                            null, 10000, 65536);
+                    StringBuilder b2 = new StringBuilder(
+                            new String(er2.body, "UTF-8"));
                     ExitInfo.Result second = ExitInfo.parse(b2.toString());
                     if (second.hasIp()) info = second;
                 } catch (Exception ignored) { /* trace result stands */ }
@@ -2449,14 +2489,33 @@ public class MainActivity extends Activity {
                         updateAllSubscriptions();
                         return;
                     }
-                    List<Subscription> subs = store.loadSubscriptions();
-                    for (Subscription sub : subs) {
-                        sub.autoUpdate = w == 1;
-                        store.upsertSubscription(sub);
+                    // One atomic batch (audit v2.53), off the UI
+                    // thread (audit v2.54): updateData rewrites
+                    // the whole blob and scheduleAll touches
+                    // alarms; empty list is honest, not "done".
+                    if (store.loadSubscriptions().isEmpty()) {
+                        toast(getString(
+                                R.string.servers_no_subscriptions));
+                        return;
                     }
-                    SubscriptionFetcher.scheduleAll(this);
-                    toast(getString(R.string.test_done));
-                    buildShell();
+                    new Thread(() -> {
+                        boolean okBatch = store.updateData(d -> {
+                            for (Subscription sub : d.subscriptions)
+                                sub.autoUpdate = w == 1;
+                            return true;
+                        });
+                        if (okBatch) {
+                            try {
+                                SubscriptionFetcher.scheduleAll(this);
+                            } catch (Throwable ignored) {}
+                        }
+                        handler.post(() -> {
+                            if (!alive()) return;
+                            if (!okBatch) { toastSaveFailed(); return; }
+                            toast(getString(R.string.test_done));
+                            buildShell();
+                        });
+                    }).start();
                 });
     }
 
@@ -2757,8 +2816,11 @@ public class MainActivity extends Activity {
             boolean twoCol = store.getBool("twoColumn", false);
             LinearLayout pairRow = null;
             for (Profile p : e.getValue()) {
-                if (shown >= serverLimit) break;
-                shown++;
+                // Collapsed rows are invisible: they must not
+                // consume the display limit and hide later
+                // groups (audit v2.51).
+                if (!isCollapsed && shown >= serverLimit) break;
+                if (!isCollapsed) shown++;
                 View rowView = configRow(p);
                 if (!twoCol) { groupBody.addView(rowView); continue; }
                 if (pairRow == null) {
@@ -3616,15 +3678,16 @@ public class MainActivity extends Activity {
         btnRow.addView(shareSub);
         Button delete = compactBtn(btn(getString(R.string.sub_delete),
                 P.surface2, P.red), 13);
-        delete.setOnClickListener(v -> {
-            SubscriptionFetcher.cancel(this, sub);
+        // Respect deleteConfirm like profile delete (audit
+        // v2.54); the confirm text still shows name + count.
+        Runnable doDeleteSub = () -> {
             // One atomic update on fresh data (audit v2.40): the
             // old two saves on a stale snapshot could orphan the
             // subscription's profiles or lose a background merge.
             // The selected profile is kept, detached as manual so
             // it no longer points at a deleted subscription.
-            final String selId = selected == null ? "" : selected.id;
-            store.updateData(d -> {
+            final String selId = store.getSelectedId();
+            boolean delOk = store.updateData(d -> {
                 d.subscriptions.removeIf(x -> x.id.equals(sub.id));
                 d.profiles.removeIf(pr -> sub.id.equals(pr.subscriptionId)
                         && !pr.id.equals(selId));
@@ -3638,7 +3701,21 @@ public class MainActivity extends Activity {
                 }
                 return true;
             });
+            if (!delOk) { toastSaveFailed(); return; }
+            SubscriptionFetcher.cancel(this, sub);
             profiles = store.loadProfiles();
+            // Prune dangling favorite/chain refs (audit v2.53).
+            {
+                java.util.Set<String> aliveIds =
+                        new java.util.HashSet<>();
+                for (Profile pr : profiles) aliveIds.add(pr.id);
+                java.util.Set<String> favs = favoriteIds();
+                if (favs.retainAll(aliveIds))
+                    store.setStr("favoriteIds", joinStr(",", favs));
+                String chain = store.getStr("chainProfileId", "");
+                if (!chain.isEmpty() && !aliveIds.contains(chain))
+                    store.setStr("chainProfileId", "");
+            }
             selected = null;
             for (Profile pr : profiles) {
                 if (pr.id.equals(selId)) selected = pr;
@@ -3649,6 +3726,17 @@ public class MainActivity extends Activity {
             }
             toast(getString(R.string.sub_deleted));
             buildShell();
+        };
+        delete.setOnClickListener(v -> {
+            if (store.getBool("deleteConfirm", true)) {
+                confirmSheet(getString(R.string.sub_delete),
+                        getString(R.string.sub_delete_confirm,
+                                sub.displayTitle(),
+                                fmtNum(countSubProfiles(sub.id))),
+                        getString(R.string.sub_delete), doDeleteSub);
+            } else {
+                doDeleteSub.run();
+            }
         });
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 0, dp(36), 1f);
@@ -3657,6 +3745,13 @@ public class MainActivity extends Activity {
         btnRow.addView(delete);
         c.addView(btnRow);
         return c;
+    }
+
+    int countSubProfiles(String subId) {
+        int n = 0;
+        for (Profile pr : profiles)
+            if (subId != null && subId.equals(pr.subscriptionId)) n++;
+        return n;
     }
 
     /**
@@ -3828,19 +3923,25 @@ public class MainActivity extends Activity {
      * description text was removed at Ali's request.
      */
     /** Clear subsection heading inside the long Aether form. */
-    private void aeSection(LinearLayout box, int label) {
+    private LinearLayout aeSection(LinearLayout box, int label) {
+        // Container so callers can hide an orphan header when
+        // every field under it is gone (audit v2.54).
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
         TextView head = tv(getString(label), 18, P.primaryLight, true);
         head.setSingleLine(true);
         head.setEllipsize(android.text.TextUtils.TruncateAt.END);
         head.setPadding(0, dp(18), 0, dp(2));
-        box.addView(head);
+        wrap.addView(head);
         View line = new View(this);
         line.setBackgroundColor(P.border);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
         llp.setMargins(0, 0, 0, dp(4));
         line.setLayoutParams(llp);
-        box.addView(line);
+        wrap.addView(line);
+        box.addView(wrap);
+        return wrap;
     }
 
     /** Vertical subgroup container inside the Aether form. */
@@ -3956,6 +4057,8 @@ public class MainActivity extends Activity {
                 msgs.add(getString(R.string.ae_err_nat64));
             } else if (code.contains("hop")) {
                 msgs.add(getString(R.string.ae_err_hop));
+            } else if (code.startsWith("warp-")) {
+                msgs.add(getString(R.string.ae_err_warp_key));
             } else if (code.equals("psiphon-bundled-off-unsupported")) {
                 msgs.add(getString(R.string.ae_err_bundled));
             } else {
@@ -4088,7 +4191,7 @@ public class MainActivity extends Activity {
         // MASQUE-only groups, shown/hidden live per protocol+transport.
         LinearLayout gTransport = aeGroup(box);
         int[] transport = {aeIdx(AetherEditor.TRANSPORTS, f.transport)};
-        aeChooser(gTransport, R.string.ae_transport, R.string.ae_transport_desc,
+        Button transportBtn = aeChooser(gTransport, R.string.ae_transport, R.string.ae_transport_desc,
                 AetherEditor.TRANSPORTS, new String[]{"HTTP/3", "HTTP/2"}, transport,
                 () -> { if (updateVis[0] != null) updateVis[0].run(); });
         LinearLayout gSni = aeGroup(box);
@@ -4216,7 +4319,16 @@ public class MainActivity extends Activity {
                 getString(R.string.shape_psiphon_warp),
                 getString(R.string.shape_psiphon_only)};
         Button psiShapeBtn = aeChooser(box, R.string.ae_psiphon,
-                R.string.ae_psiphon_desc, AetherEditor.SHAPES, shapeLabels, psi);
+                R.string.ae_psiphon_desc, AetherEditor.SHAPES, shapeLabels, psi,
+                () -> {
+                    // Reverse runs MASQUE over HTTP/2: show that
+                    // visibly instead of a stale HTTP/3 (v2.47).
+                    if ("reverse".equals(AetherEditor.SHAPES[psi[0]])) {
+                        transport[0] = 1;
+                        transportBtn.setText("HTTP/2  \u2304");
+                    }
+                    if (updateVis[0] != null) updateVis[0].run();
+                });
         psiOn.setOnCheckedChangeListener((b, checked) -> {
             if (checked && psi[0] == 0) {
                 psi[0] = 1;
@@ -4491,12 +4603,23 @@ public class MainActivity extends Activity {
                 // process off the UI thread (stop can wait seconds);
                 // the scan thread then cleans up and resets the
                 // button. Nothing is written to the editor.
-                if (scanSession[0] != null) scanSession[0].cancel();
+                final AetherEngine.ScanSession cancelledSession =
+                        scanSession[0];
+                if (cancelledSession != null) cancelledSession.cancel();
                 AetherEngine eng = scanEngine[0];
                 if (eng != null) {
                     new Thread(() -> {
                         try { eng.stop(); } catch (Exception ignored) {}
+                        // Release the claim as soon as the engine
+                        // has really stopped (stop verifies the
+                        // ports are free): a new scan/connect can
+                        // start immediately, and the cancelled
+                        // scan thread's late cleanup cannot clear
+                        // the new claim (audit v2.47).
+                        AetherEngine.releaseScanClaim(cancelledSession);
                     }, "aether-scan-cancel").start();
+                } else {
+                    AetherEngine.releaseScanClaim(cancelledSession);
                 }
                 // Normal state right now, not after cleanup: the
                 // scan thread's late finish is ignored by session
@@ -4529,7 +4652,10 @@ public class MainActivity extends Activity {
                     return;
                 }
             }
-            if (!AetherEngine.SCAN_ACTIVE.compareAndSet(false, true)) {
+            final AetherEngine.ScanSession session =
+                    new AetherEngine.ScanSession();
+            final AetherEngine engine = new AetherEngine();
+            if (!AetherEngine.claimScan(session)) {
                 toast(getString(R.string.ae_scan_disconnect_first));
                 return;
             }
@@ -4539,7 +4665,7 @@ public class MainActivity extends Activity {
             if (IcyVpnService.running
                     || IcyVpnService.statusCode
                             == IcyVpnService.ST_CONNECTING) {
-                AetherEngine.SCAN_ACTIVE.set(false);
+                AetherEngine.releaseScanClaim(session);
                 toast(getString(R.string.ae_scan_disconnect_first));
                 return;
             }
@@ -4549,9 +4675,6 @@ public class MainActivity extends Activity {
             // IPv4+IPv6 both really active in the scan too (owner):
             // candidates from both families compete on real ping.
             scanFields.ipVersion = "both";
-            final AetherEngine.ScanSession session =
-                    new AetherEngine.ScanSession();
-            final AetherEngine engine = new AetherEngine();
             scanSession[0] = session;
             scanEngine[0] = engine;
             AetherEngine.registerScan(session, engine);
@@ -4722,7 +4845,9 @@ public class MainActivity extends Activity {
                 } finally {
                     try { engine.stop(); } catch (Exception ignored) {}
                     AetherEngine.unregisterScan(session);
-                    AetherEngine.SCAN_ACTIVE.set(false);
+                    // Owner-only: after a cancel the claim may
+                    // already belong to a new scan/connect.
+                    AetherEngine.releaseScanClaim(session);
                 }
                 boolean cancelled = session.isCancelled();
                 String result = cancelled ? "" : session.bestEndpoint();
@@ -4764,7 +4889,7 @@ public class MainActivity extends Activity {
             }, "aether").start();
         });
 
-        warpKeys.setOnClickListener(v -> {
+        View.OnClickListener warpPickListener = v -> {
             String[] labels = {"All", "WireGuard", "MASQUE", "WARP-in-WARP",
                     "MASQUE-in-MASQUE", "WireGuard over MASQUE"};
             optionSheet(getString(R.string.ae_warp_keys_mode), labels, -1, pick -> {
@@ -4775,7 +4900,12 @@ public class MainActivity extends Activity {
                     protoBtn.setText(protoLabels[proto[0]] + "  \u2304");
                     if (updateVis[0] != null) updateVis[0].run();
                 }
-                warpKeys.setEnabled(false);
+                CharSequence warpLabel = warpKeys.getText();
+                warpKeys.setText(getString(R.string.cancel));
+                warpKeys.setOnClickListener(cancelView -> {
+                    cancelWarpRegistration();
+                    warpKeys.setEnabled(false);
+                });
                 toast(getString(R.string.ae_keys_registering));
                 // API fields ride along so registration uses them too.
                 Profile apiSrc = new Profile();
@@ -4786,15 +4916,28 @@ public class MainActivity extends Activity {
                 if (fragment.isChecked()) apiSrc.params.put("fragment", "1");
                 new Thread(() -> {
                     boolean ok = registerWarpKeys(mode, apiSrc);
+                    boolean cancelled = warpRegCancelled;
                     handler.post(() -> {
                         warpKeys.setEnabled(true);
-                        if (alive()) toast(getString(ok
-                                ? R.string.ae_keys_registered
+                        warpKeys.setText(warpLabel);
+                        // Restore the original pick listener by
+                        // rebuilding is heavy; re-arm via tag
+                        // listener installed below.
+                        Object restore = warpKeys.getTag();
+                        if (restore instanceof View.OnClickListener) {
+                            warpKeys.setOnClickListener(
+                                    (View.OnClickListener) restore);
+                        }
+                        if (alive()) toast(getString(cancelled
+                                ? R.string.cancel
+                                : ok ? R.string.ae_keys_registered
                                 : R.string.ae_keys_failed));
                     });
                 }).start();
             });
-        });
+        };
+        warpKeys.setTag(warpPickListener);
+        warpKeys.setOnClickListener(warpPickListener);
 
         aeSection(box, R.string.ae_section_command);
         box.addView(fieldLabel(getString(R.string.ae_preview)));
@@ -4863,6 +5006,7 @@ public class MainActivity extends Activity {
             g.ipVersion = AetherEditor.IP_VERSIONS[ip[0]];
             AetherEditor.normalizeDialMode(g);
             AetherEditor.normalizeHandshakeCombo(g);
+            AetherEditor.normalizeReverseCombo(g);
             return g;
         };
         collectRef[0] = collect;
@@ -4957,18 +5101,34 @@ public class MainActivity extends Activity {
      * untouched if registration fails, so a failure never loses the
      * working keys. Identity material stays in app-private storage.
      */
+    // WARP registration cancel (audit v2.51): registration held
+    // the scan/connect claim up to 2x180s with no way out. The
+    // button becomes Cancel while registering; cancelling
+    // destroys the engine process and the existing rollback
+    // restores the previous identity untouched.
+    volatile Process warpRegProc;
+    volatile boolean warpRegCancelled;
+    void cancelWarpRegistration() {
+        warpRegCancelled = true;
+        Process proc = warpRegProc;
+        if (proc != null) {
+            try { proc.destroy(); } catch (Throwable ignored) {}
+        }
+    }
+
     boolean registerWarpKeys(String mode, Profile apiSrc) {
         // Claim the shared engine ownership: registration moves
         // identity files for up to 180s, and a connect/scan/second
         // registration starting meanwhile could read a half-moved
         // identity or have its new keys deleted by our rollback
         // (audit v2.29). Connect/scan both honour SCAN_ACTIVE.
-        if (!AetherEngine.SCAN_ACTIVE.compareAndSet(false, true))
+        Object claim = new Object();
+        if (!AetherEngine.claimScan(claim))
             return false;
         try {
             return registerWarpKeysClaimed(mode, apiSrc);
         } finally {
-            AetherEngine.SCAN_ACTIVE.set(false);
+            AetherEngine.releaseScanClaim(claim);
         }
     }
 
@@ -5008,7 +5168,9 @@ public class MainActivity extends Activity {
             // when the plain attempt fails, and only call it
             // success when a real identity file was saved.
             boolean ok = false;
-            for (int attempt = 0; attempt < 2 && !ok; attempt++) {
+            warpRegCancelled = false;
+            for (int attempt = 0; attempt < 2 && !ok
+                    && !warpRegCancelled; attempt++) {
                 java.util.List<String> regArgs =
                         AetherEngine.registerArgs(mode, nativeDir, apiSrc);
                 if (attempt == 1 && !regArgs.contains("--fragment"))
@@ -5022,11 +5184,15 @@ public class MainActivity extends Activity {
                 pb.environment().put("AETHER_CONFIG",
                         new java.io.File(dir, "config").getAbsolutePath());
                 Process proc = pb.start();
+                warpRegProc = proc;
+                if (warpRegCancelled) {
+                    try { proc.destroy(); } catch (Throwable ignored) {}
+                }
                 Thread drain = new Thread(() -> {
                     try (BufferedReader r = new BufferedReader(
                             new InputStreamReader(proc.getInputStream()))) {
                         String line;
-                        while ((line = r.readLine()) != null) {
+                        while ((line = Health.readBoundedLine(r, 4096)) != null) {
                             IcyVpnService.log("log_aether_line",
                                     Health.redact(line));
                         }
@@ -5035,6 +5201,7 @@ public class MainActivity extends Activity {
                 drain.setDaemon(true);
                 drain.start();
                 boolean done = waitExit(proc, 180_000L);
+                if (warpRegProc == proc) warpRegProc = null;
                 if (!done) {
                     // Kill and CONFIRM death before retry/rollback:
                     // a still-dying registration process writing
@@ -5046,7 +5213,13 @@ public class MainActivity extends Activity {
                             proc.getClass().getMethod("destroyForcibly")
                                     .invoke(proc);
                         } catch (Exception ignored) {}
-                        waitExit(proc, 2000L);
+                        if (!waitExit(proc, 2000L)) {
+                            // Death unconfirmed (audit v2.52):
+                            // no retry/delete/rollback while it
+                            // may still write identity files.
+                            // Backup is kept untouched.
+                            return false;
+                        }
                     }
                 }
                 boolean identitySaved = false;
@@ -5304,7 +5477,7 @@ public class MainActivity extends Activity {
                 "tuic", "naive", "anytls", "shadowtls", "psiphon",
                 "custom"};
         int[] protoIdx = {aeIdx(manualProtos, proto)};
-        EditText[] common = new EditText[3];
+        EditText[] common = new EditText[4];
         aeChooser(box, R.string.ae_protocol, 0, manualProtos,
                 manualProtos, protoIdx, () -> {
                     String next = manualProtos[protoIdx[0]];
@@ -5314,13 +5487,20 @@ public class MainActivity extends Activity {
                         keep.name = common[0].getText().toString();
                         keep.address = common[1].getText().toString();
                         keep.port = common[2].getText().toString();
+                        if (common[3] != null) keep.credential =
+                                common[3].getText().toString();
                     }
                     if (openSheet != null) openSheet.dismiss();
                     handler.post(() -> showManualEditor(next, existing, keep));
                 });
         EditText name = aeInput(box, R.string.manual_name, R.string.ae_remarks_desc, init.name, false);
-        EditText address = aeInput(box, R.string.manual_address, R.string.manual_address_desc, init.address, true);
-        EditText port = aeInput(box, R.string.manual_port, R.string.manual_port_desc,
+        // Custom is raw JSON only (audit v2.54): address/port are
+        // ignored by build, so do not show dead fields. Inputs
+        // still exist (empty) for the shared save path.
+        boolean isCustom = proto.equals("custom");
+        LinearLayout addrBox = isCustom ? new LinearLayout(this) : box;
+        EditText address = aeInput(addrBox, R.string.manual_address, R.string.manual_address_desc, init.address, true);
+        EditText port = aeInput(addrBox, R.string.manual_port, R.string.manual_port_desc,
                 existing != null ? init.port : "443", true);
         port.setInputType(InputType.TYPE_CLASS_NUMBER);
         common[0] = name; common[1] = address; common[2] = port;
@@ -5401,7 +5581,9 @@ public class MainActivity extends Activity {
             f.put("sni", aeSniInput(groups.get("sni"), R.string.manual_sni, R.string.manual_sni_desc, init.sni, AetherEditor.MANUAL_SNI_PRESETS));
         }
         // PattNG advanced subsections, field-by-field, all applied.
-        aeSection(box, R.string.manual_advanced);
+        // Hidden for custom: none of them reach the raw JSON.
+        LinearLayout advHead = isCustom ? null
+                : aeSection(box, R.string.manual_advanced);
         String[][] adv = {
             {"mux", "Mux (concurrency)", init.mux},
             {"finalMask", "finalMask (JSON)", init.finalMask},
@@ -5459,10 +5641,17 @@ public class MainActivity extends Activity {
                 }
             }
             advBox.setVisibility(anyAdv ? View.VISIBLE : View.GONE);
+            if (advHead != null) advHead.setVisibility(
+                    anyAdv ? View.VISIBLE : View.GONE);
+            View fc = box.findViewWithTag("fetchCert");
+            if (fc != null) fc.setVisibility(
+                    vis.contains("certFingerprint")
+                    ? View.VISIBLE : View.GONE);
         };
         updateManualVis[0].run();
         Button fetchCert = compactBtn(btn(getString(R.string.manual_fetch_cert),
                 P.surface2, P.teal), 13);
+        fetchCert.setTag("fetchCert");
         fetchCert.setOnClickListener(v -> {
             String addr = address.getText().toString().trim();
             String prt = port.getText().toString().trim();
@@ -5483,19 +5672,40 @@ public class MainActivity extends Activity {
                 });
             }).start();
         });
-        box.addView(fetchCert);
+        if (!isCustom) {
+            box.addView(fetchCert);
+            fetchCert.setVisibility(ManualProfile.visibleFields(proto,
+                    ManualProfile.TRANSPORTS[transportIdx[0]],
+                    ManualProfile.SECURITIES[securityIdx[0]])
+                    .contains("certFingerprint")
+                    ? View.VISIBLE : View.GONE);
+        }
         boolean generic = proto.equals("tuic") || proto.equals("naive")
                 || proto.equals("anytls") || proto.equals("shadowtls")
                 || proto.equals("psiphon") || proto.equals("masque")
                 || proto.equals("custom");
         if (generic) {
-            f.put("credential", aeInput(box, R.string.manual_credential,
-                    R.string.manual_credential_desc, init.credential, true));
+            // Custom credential field is the raw JSON (audit v2.54).
+            f.put("credential", aeInput(box,
+                    isCustom ? R.string.manual_raw_json
+                            : R.string.manual_credential,
+                    isCustom ? R.string.manual_raw_json_desc
+                            : R.string.manual_credential_desc,
+                    init.credential, true));
+            common[3] = f.get("credential");
+            if (isCustom) {
+                f.get("credential").setSingleLine(false);
+                f.get("credential").setMinLines(6);
+            }
         }
         java.util.Map<String, EditText> extraInputs =
                 new java.util.LinkedHashMap<>();
         for (java.util.Map.Entry<String, String> e
                 : init.extraParams.entrySet()) {
+            if (isCustom && (e.getKey().equals("customKind")
+                    || e.getKey().equals("customVariant")
+                    || e.getKey().equals("coreMinVersion")))
+                continue; // preserved, not dead-editable
             TextView lab = tv(getString(R.string.manual_extra_param,
                     e.getKey()), 14, P.text, true);
             lab.setPadding(0, dp(10), 0, 0);
@@ -5537,34 +5747,42 @@ public class MainActivity extends Activity {
                     ? ManualProfile.TRANSPORTS[transportIdx[0]] : "";
             fields.security = vis.contains("security")
                     ? ManualProfile.SECURITIES[securityIdx[0]] : "";
-            fields.sni = textOf(f, "sni");
-            fields.host = textOf(f, "host");
-            fields.path = textOf(f, "path");
-            fields.fingerprint = textOf(f, "fingerprint");
-            fields.publicKeyReality = textOf(f, "publicKeyReality");
-            fields.shortId = textOf(f, "shortId");
+            fields.sni = vis.contains("sni") ? textOf(f, "sni") : "";
+            fields.host = vis.contains("host") ? textOf(f, "host") : "";
+            fields.path = vis.contains("path") ? textOf(f, "path") : "";
+            fields.fingerprint = vis.contains("fingerprint") ? textOf(f, "fingerprint") : "";
+            fields.publicKeyReality = vis.contains("publicKeyReality") ? textOf(f, "publicKeyReality") : "";
+            fields.shortId = vis.contains("shortId") ? textOf(f, "shortId") : "";
             fields.credential = textOf(f, "credential");
-            fields.mux = textOf(f, "mux");
-            fields.finalMask = textOf(f, "finalMask");
-            fields.dialMode = textOf(f, "dialMode");
-            fields.decoySni = textOf(f, "decoySni");
-            fields.tcpUserTimeout = textOf(f, "tcpUserTimeout");
-            fields.browserDialer = textOf(f, "browserDialer");
-            fields.targetStrategy = textOf(f, "targetStrategy");
-            fields.allowInsecure = textOf(f, "allowInsecure");
-            fields.alpn = textOf(f, "alpn");
-            fields.cipherSuites = textOf(f, "cipherSuites");
-            fields.curvePreferences = textOf(f, "curvePreferences");
-            fields.sessionResumption = textOf(f, "sessionResumption");
-            fields.ech = textOf(f, "ech");
-            fields.verifyName = textOf(f, "verifyName");
-            fields.certFingerprint = textOf(f, "certFingerprint");
-            fields.spiderX = textOf(f, "spiderX");
-            fields.pqv = textOf(f, "pqv");
-            fields.mode = textOf(f, "mode");
-            fields.serviceName = textOf(f, "serviceName");
-            fields.headerType = textOf(f, "headerType");
-            fields.alterId = textOf(f, "alterId");
+            fields.mux = vis.contains("mux") ? textOf(f, "mux") : "";
+            fields.finalMask = vis.contains("finalMask") ? textOf(f, "finalMask") : "";
+            fields.dialMode = vis.contains("dialMode") ? textOf(f, "dialMode") : "";
+            fields.decoySni = vis.contains("decoySni") ? textOf(f, "decoySni") : "";
+            fields.tcpUserTimeout = vis.contains("tcpUserTimeout") ? textOf(f, "tcpUserTimeout") : "";
+            fields.browserDialer = vis.contains("browserDialer") ? textOf(f, "browserDialer") : "";
+            fields.targetStrategy = vis.contains("targetStrategy") ? textOf(f, "targetStrategy") : "";
+            fields.allowInsecure = vis.contains("allowInsecure") ? textOf(f, "allowInsecure") : "";
+            fields.alpn = vis.contains("alpn") ? textOf(f, "alpn") : "";
+            fields.cipherSuites = vis.contains("cipherSuites") ? textOf(f, "cipherSuites") : "";
+            fields.curvePreferences = vis.contains("curvePreferences") ? textOf(f, "curvePreferences") : "";
+            fields.sessionResumption = vis.contains("sessionResumption") ? textOf(f, "sessionResumption") : "";
+            fields.ech = vis.contains("ech") ? textOf(f, "ech") : "";
+            fields.verifyName = vis.contains("verifyName") ? textOf(f, "verifyName") : "";
+            fields.certFingerprint = vis.contains("certFingerprint") ? textOf(f, "certFingerprint") : "";
+            fields.spiderX = vis.contains("spiderX") ? textOf(f, "spiderX") : "";
+            fields.pqv = vis.contains("pqv") ? textOf(f, "pqv") : "";
+            fields.mode = vis.contains("mode") ? textOf(f, "mode") : "";
+            fields.serviceName = vis.contains("serviceName") ? textOf(f, "serviceName") : "";
+            fields.headerType = vis.contains("headerType") ? textOf(f, "headerType") : "";
+            fields.alterId = vis.contains("alterId") ? textOf(f, "alterId") : "";
+            if (isCustom) {
+                for (String k : new String[]{"customKind",
+                        "customVariant", "coreMinVersion"}) {
+                    String v = init.extraParams.get(k);
+                    if (v != null && !v.trim().isEmpty())
+                        fields.extraParams.put(k, v.trim());
+                }
+            }
             for (java.util.Map.Entry<String, EditText> e
                     : extraInputs.entrySet()) {
                 String v = e.getValue().getText().toString().trim();
@@ -5585,37 +5803,62 @@ public class MainActivity extends Activity {
                     toast(getString(R.string.manual_invalid));
                     return false;
                 }
-                profiles = store.loadProfiles();
-                int at = -1;
-                for (int i = 0; i < profiles.size(); i++) {
-                    if (profiles.get(i).id.equals(existing.id)) { at = i; break; }
+                // Atomic on fresh data (audit v2.53): deleted
+                // while editing is never resurrected, an edited
+                // identity colliding with another profile is
+                // refused, and favorites/selection move only
+                // after the save succeeds.
+                final int[] editResult = {0};
+                boolean editOk = store.updateData(d -> {
+                    editResult[0] = Subscription.replaceEdited(
+                            d.profiles, existing.id, saved);
+                    return editResult[0] == 1;
+                });
+                if (editResult[0] != 1) {
+                    // Keep sheet + user edits (audit v2.53).
+                    toast(getString(R.string.import_rejected,
+                            fmtNum(1)));
+                    return false;
                 }
-                if (at >= 0) profiles.set(at, saved);
-                else profiles.add(saved);
+                if (!editOk) {
+                    toastSaveFailed();
+                    return false;
+                }
+                profiles = store.loadProfiles();
                 java.util.Set<String> favs = favoriteIds();
                 if (favs.remove(existing.id)) {
                     favs.add(saved.id);
                     store.setStr("favoriteIds", joinStr(",", favs));
                 }
-                if (selected != null && selected.id.equals(existing.id)) selected = saved;
-                if (!store.saveProfiles(profiles)) {
-                    toastSaveFailed();
-                    return false;
+                if (selected != null && selected.id.equals(existing.id)) {
+                    selected = saved;
+                    store.setSelectedId(saved.id);
                 }
-                if (selected != null) store.setSelectedId(selected.id);
                 toast(getString(R.string.profile_edited));
                 if (existing.id.equals(IcyVpnService.activeId)
                         || saved.id.equals(IcyVpnService.activeId))
                     reconnectAfterSettings(saved.id);
             } else {
-                int addedNew = Subscription.addManual(profiles, found);
-                if (addedNew > 0) {
+                // Fresh atomic add (audit v2.53): stale in-memory
+                // list lost concurrent merges; save result was
+                // ignored while selection already moved.
+                final int[] addedBox = {0};
+                boolean addOk = store.updateData(d -> {
+                    addedBox[0] = Subscription.addManual(
+                            d.profiles, found);
+                    return addedBox[0] > 0;
+                });
+                if (addedBox[0] > 0 && addOk) {
+                    profiles = store.loadProfiles();
                     selected = found.get(0);
-                    store.saveProfiles(profiles);
                     store.setSelectedId(selected.id);
+                } else if (addedBox[0] > 0) {
+                    toastSaveFailed();
+                    return false;
                 } else {
                     toast(getString(R.string.import_rejected,
                             fmtNum(found.size())));
+                    return false; // keep edits on duplicate
                 }
             }
             buildShell();
@@ -5661,7 +5904,6 @@ public class MainActivity extends Activity {
             {"userIntervalHours", "Update interval (hours)",
                 sub.userIntervalHours >= 0
                         ? String.valueOf(sub.userIntervalHours) : ""},
-            {"fetchProxyId", "Entry proxy config id", sub.fetchProxyId},
             {"exitProxyId", "Exit proxy config id", sub.exitProxyId},
         };
         for (String[] fd : fields) {
@@ -5706,6 +5948,43 @@ public class MainActivity extends Activity {
                     return;
                 }
             }
+            // Strict parse + validateEdit BEFORE mutating the
+            // stored object: invalid values were silently
+            // coerced (99999->65535, text->0) with an "edited"
+            // toast (audit v2.51).
+            int parsedPort; long parsedInterval;
+            try {
+                String op0 = extra.get("overridePort").getText()
+                        .toString().trim();
+                parsedPort = op0.isEmpty() ? 0 : Integer.parseInt(op0);
+                String ui0 = extra.get("userIntervalHours").getText()
+                        .toString().trim();
+                parsedInterval = ui0.isEmpty() ? -1
+                        : Long.parseLong(ui0);
+            } catch (NumberFormatException nfe) {
+                toast(getString(R.string.sub_edit_invalid));
+                return;
+            }
+            Subscription probe = new Subscription();
+            probe.url = newUrl;
+            probe.allowInsecureHttp = insecureHttp.isChecked();
+            probe.overridePort = parsedPort;
+            probe.overrideAddress = extra.get("overrideAddress")
+                    .getText().toString().trim();
+            probe.userIntervalHours = parsedInterval;
+            probe.userAgent = extra.get("userAgent").getText()
+                    .toString().trim();
+            for (String line : headers.getText().toString()
+                    .split("\n")) {
+                int c = line.indexOf(':');
+                if (c > 0) probe.customHeaders.put(
+                        line.substring(0, c).trim(),
+                        line.substring(c + 1).trim());
+            }
+            if (!probe.validateEdit().isEmpty()) {
+                toast(getString(R.string.sub_edit_invalid));
+                return;
+            }
             sub.allowInsecureHttp = insecureHttp.isChecked();
             String err = sub.editNameAndUrl(name.getText().toString(),
                     newUrl);
@@ -5721,26 +6000,9 @@ public class MainActivity extends Activity {
                     .toString().trim();
             sub.overrideAddress = extra.get("overrideAddress")
                     .getText().toString().trim();
-            try {
-                String op = extra.get("overridePort").getText()
-                        .toString().trim();
-                sub.overridePort = op.isEmpty() ? 0
-                        : Math.max(0, Math.min(65535,
-                                Integer.parseInt(op)));
-            } catch (NumberFormatException nfe) {
-                sub.overridePort = 0;
-            }
-            try {
-                String ui = extra.get("userIntervalHours").getText()
-                        .toString().trim();
-                sub.userIntervalHours = ui.isEmpty() ? -1
-                        : Math.max(0, Math.min(8760,
-                                Long.parseLong(ui)));
-            } catch (NumberFormatException nfe) {
-                sub.userIntervalHours = -1;
-            }
-            sub.fetchProxyId = extra.get("fetchProxyId").getText()
-                    .toString().trim();
+            sub.overridePort = parsedPort;
+            sub.userIntervalHours = parsedInterval;
+            sub.fetchProxyId = ""; // dead field removed (v2.51)
             sub.exitProxyId = extra.get("exitProxyId").getText()
                     .toString().trim();
             sub.customHeaders.clear();
@@ -6301,12 +6563,22 @@ public class MainActivity extends Activity {
      *  update dialog both lead to this same tab. */
     void showUpdate() {
         pageHeader(R.string.tab_update);
-        String pending = store.getStr("pendingUpdateTag", "");
+        String pending = validPendingUpdateTag();
         if (!pending.isEmpty()) {
             LinearLayout c = card();
             c.setBackground(rounded(P.surface, P.teal, 20));
             c.addView(tv(getString(R.string.update_available, pending),
                     16, P.text, true));
+            // Real action (audit v2.53): card was dead text; tap
+            // re-checks and opens the asset dialog for that release.
+            Button dl = compactBtn(btn(getString(
+                    R.string.update_download), P.teal, Color.WHITE), 13);
+            dl.setOnClickListener(v -> {
+                String repo = store.getStr("updateRepo", "");
+                checkUpdate(repo.isEmpty()
+                        ? Updater.DEFAULT_REPO : repo);
+            });
+            c.addView(dl);
             content.addView(c);
         }
         content.addView(aboutCard());
@@ -6351,7 +6623,8 @@ public class MainActivity extends Activity {
         // in the browser after confirmation. Empty repo = disabled.
         EditText repo = styledInput(new EditText(this));
         repo.setHint(R.string.update_repo_hint);
-        repo.setText(store.getStr("updateRepo", ""));
+        String savedRepo = store.getStr("updateRepo", "");
+        repo.setText(savedRepo.isEmpty() ? Updater.DEFAULT_REPO : savedRepo);
         repo.setTextColor(P.text);
         repo.setHintTextColor(P.muted);
         repo.setTextDirection(View.TEXT_DIRECTION_LTR);
@@ -6362,6 +6635,7 @@ public class MainActivity extends Activity {
         Button check = compactBtn(btn(getString(R.string.update_check), P.surface2, P.primaryLight), 13);
         check.setOnClickListener(v -> {
             String r = repo.getText().toString().trim();
+            if (r.isEmpty()) r = Updater.DEFAULT_REPO;
             store.setStr("updateRepo", r);
             checkUpdate(r);
         });
@@ -6420,41 +6694,85 @@ public class MainActivity extends Activity {
     /** Simple upstream update check: latest GitHub release only. */
     void checkUpdate(String repo) { checkUpdate(repo, false); }
 
+    private final java.util.concurrent.atomic.AtomicBoolean
+            updateCheckInFlight =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    /** Quiet flag of the in-flight check; a manual tap promotes
+     *  it so the result surfaces instead of being suppressed
+     *  (audit v2.54). */
+    private volatile boolean updateCheckQuiet;
+
+    /** Pending tag only while it is really newer than installed;
+     *  stale tags clear themselves after updating (audit v2.48). */
+    String validPendingUpdateTag() {
+        String tag = store.getStr("pendingUpdateTag", "");
+        if (tag.isEmpty()) return "";
+        if (Updater.compareVersions(tag, currentVersion()) <= 0) {
+            store.setStr("pendingUpdateTag", "");
+            return "";
+        }
+        return tag;
+    }
+
     void checkUpdate(String repo, boolean quiet) {
+        if (repo == null || repo.trim().isEmpty())
+            repo = Updater.DEFAULT_REPO;
         if (!Updater.isValidRepo(repo)) {
             if (!quiet) toast(getString(R.string.update_disabled));
             return;
         }
-        store.setLong("lastUpdateCheckMs", System.currentTimeMillis());
+        if (!updateCheckInFlight.compareAndSet(false, true)) {
+            // Never a silent no-op (audit v2.54): promote a
+            // quiet in-flight check to manual.
+            if (!quiet) {
+                updateCheckQuiet = false;
+                toast(getString(R.string.update_checking));
+            }
+            return;
+        }
+        updateCheckQuiet = quiet;
+        if (!updateCheckQuiet) toast(getString(R.string.update_checking));
+        final String repoF = repo.trim();
         new Thread(() -> {
             try {
-                Updater.Release rel = Updater.fetchLatest(repo, 15000);
-                if (rel.draft || rel.prerelease) {
-                    if (!quiet) runOnUiThread(() -> toast(getString(
-                            R.string.update_up_to_date, currentVersion())));
-                    return;
-                }
-                String current = currentVersion();
-                if (Updater.compareVersions(rel.tag, current) <= 0) {
-                    if (!quiet) runOnUiThread(() -> toast(getString(
-                            R.string.update_up_to_date, current)));
+                Updater.Release rel = Updater.fetchLatest(repoF, 15000);
+                // Stamp only after a successful fetch: a failed
+                // quiet check must not suppress retry for the
+                // whole interval (audit v2.48).
+                store.setLong("lastUpdateCheckMs",
+                        System.currentTimeMillis());
+                if (rel.draft || rel.prerelease
+                        || Updater.compareVersions(rel.tag,
+                                currentVersion()) <= 0) {
+                    store.setStr("pendingUpdateTag", "");
+                    if (!updateCheckQuiet) runOnUiThread(() -> {
+                        if (alive()) toast(getString(
+                                R.string.update_up_to_date,
+                                currentVersion()));
+                    });
                     return;
                 }
                 String abi = android.os.Build.SUPPORTED_ABIS.length > 0
                         ? android.os.Build.SUPPORTED_ABIS[0] : "";
                 Updater.Asset asset = Updater.selectAsset(rel, abi);
                 runOnUiThread(() -> {
+                    if (!alive()) return;
                     if (asset == null) {
-                        toast(getString(R.string.update_error,
+                        if (!updateCheckQuiet) toast(getString(R.string.update_error,
                                 getString(R.string.update_no_apk_asset)));
                     } else {
                         store.setStr("pendingUpdateTag", rel.tag);
-                        showUpdateDialog(rel, asset);
+                        if (!updateCheckQuiet) showUpdateDialog(rel, asset);
                     }
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> toast(getString(
-                        R.string.update_error, String.valueOf(e.getMessage()))));
+                if (!updateCheckQuiet) runOnUiThread(() -> {
+                    if (alive()) toast(getString(
+                            R.string.update_error,
+                            String.valueOf(e.getMessage())));
+                });
+            } finally {
+                updateCheckInFlight.set(false);
             }
         }).start();
     }
@@ -6515,6 +6833,12 @@ public class MainActivity extends Activity {
         Button geoDl = btn(getString(R.string.geo_download_update),
                 P.surface2, P.primaryLight);
         geoDl.setOnClickListener(v -> {
+            // No geo/asset mutation under a live session: the core
+            // would pick the new files up on a silent reconnect.
+            if (serviceBusy()) {
+                toast(getString(R.string.asset_busy_disconnect));
+                return;
+            }
             geoDl.setEnabled(false);
             new Thread(() -> {
                 try {
@@ -6539,6 +6863,10 @@ public class MainActivity extends Activity {
         Button imp = btn("+ " + getString(R.string.asset_import),
                 P.surface2, P.primaryLight);
         imp.setOnClickListener(v -> {
+            if (serviceBusy()) {
+                toast(getString(R.string.asset_busy_disconnect));
+                return;
+            }
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.setType("*/*");
             i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -6634,7 +6962,12 @@ public class MainActivity extends Activity {
         Button gen = btn(getString(hasCert
                 ? R.string.mitm_cert_regenerate
                 : R.string.mitm_cert_generate), P.surface2, P.primaryLight);
-        Runnable doGen = () -> new Thread(() -> {
+        Runnable doGen = () -> {
+            if (serviceBusy()) {
+                toast(getString(R.string.asset_busy_disconnect));
+                return;
+            }
+            new Thread(() -> {
             java.io.File crt = new java.io.File(getFilesDir(), "mycert.crt");
             java.io.File key = new java.io.File(getFilesDir(), "mycert.key");
             java.io.File crtBak = new java.io.File(getFilesDir(), "mycert.crt.bak");
@@ -6677,7 +7010,8 @@ public class MainActivity extends Activity {
                     if (alive()) toast(String.valueOf(e.getMessage()));
                 });
             }
-        }).start();
+            }).start();
+        };
         gen.setOnClickListener(v -> {
             if (hasCert) {
                 confirmSheet(getString(R.string.mitm_cert_regenerate),
@@ -7472,7 +7806,17 @@ public class MainActivity extends Activity {
         c.addView(tv(storageStatusText(), 13, P.muted, false));
         Button exp = btn(getString(R.string.backup_export), P.surface2, P.primaryLight);
         exp.setOnClickListener(v -> promptText(R.string.backup_export,
-                R.string.backup_password_hint, "", true, pass -> new Thread(() -> {
+                R.string.backup_password_hint, "", true, pass -> {
+                    // Duplicate-export guard (audit v2.54): set
+                    // only on confirm, so cancelling the password
+                    // sheet never wedges later exports; a second
+                    // confirm cannot race pendingBackupEnv.
+                    if (!backupExportInFlight
+                            .compareAndSet(false, true)) {
+                        toast(getString(R.string.fetching_sub));
+                        return;
+                    }
+                    new Thread(() -> {
                     try {
                         StoreData.Data data = store.loadData();
                         String enc = store.encryptionStatus();
@@ -7485,14 +7829,7 @@ public class MainActivity extends Activity {
                         }
                         data.settings = store.settingsSnapshot();
                         data.selectedId = store.getSelectedId();
-                        if (data.profiles.isEmpty()
-                                && data.subscriptions.isEmpty()
-                                && data.rules.isEmpty()
-                                && data.settings.isEmpty()
-                                && (data.freeProfiles == null
-                                        || data.freeProfiles.isEmpty())
-                                && (data.perApp == null
-                                        || data.perApp.packages.isEmpty())) {
+                        if (StoreData.isEmptyBackup(data)) {
                             throw new Exception("empty backup refused");
                         }
                         String payload = StoreData.encode(data);
@@ -7508,15 +7845,18 @@ public class MainActivity extends Activity {
                             try {
                                 startActivityForResult(i, 81);
                             } catch (Exception e) {
+                                backupExportInFlight.set(false);
                                 copySensitive(env);
                                 toast(getString(R.string.backup_exported));
                             }
                         });
                     } catch (Exception e) {
+                        backupExportInFlight.set(false);
                         handler.post(() -> toast(getString(R.string.backup_failed,
                                 String.valueOf(e.getMessage()))));
                     }
-                }).start()));
+                    }).start();
+                }));
         c.addView(exp);
         Button imp = btn(getString(R.string.backup_import), P.surface2, P.teal);
         imp.setOnClickListener(v -> promptText(R.string.backup_import,
@@ -7530,14 +7870,7 @@ public class MainActivity extends Activity {
                                             throw new Exception("corrupt backup");
                                         }
                                         StoreData.Data incoming = StoreData.decode(payload);
-                                        if (incoming.profiles.isEmpty()
-                                                && incoming.subscriptions.isEmpty()
-                                                && incoming.rules.isEmpty()
-                                                && incoming.settings.isEmpty()
-                                                && (incoming.freeProfiles == null
-                                                        || incoming.freeProfiles.isEmpty())
-                                                && (incoming.perApp == null
-                                                        || incoming.perApp.packages.isEmpty())) {
+                                        if (StoreData.isEmptyBackup(incoming)) {
                                             throw new Exception("empty backup");
                                         }
                                         // Preview + explicit confirm
@@ -7600,6 +7933,8 @@ public class MainActivity extends Activity {
     }
 
     void applyBackupImport(StoreData.Data incoming) throws Exception {
+        if (StoreData.isEmptyBackup(incoming))
+            throw new Exception("empty backup");
         if (incoming.futureVersion)
             throw new Exception("backup from a newer version");
         if (!store.settingsValid(incoming.settings))
@@ -7613,6 +7948,10 @@ public class MainActivity extends Activity {
             capped[0] += mr.capped;
             mergedCount[0] = mr.profiles.size();
             for (Subscription sub : incoming.subscriptions) {
+                // A backup must never silently enable cleartext
+                // subscription fetching: that opt-in is explicit
+                // per-subscription in the UI (audit v2.50).
+                sub.allowInsecureHttp = false;
                 boolean found = false;
                 for (int i = 0; i < cur.subscriptions.size(); i++) {
                     if (cur.subscriptions.get(i).id.equals(sub.id)) {
@@ -7660,7 +7999,24 @@ public class MainActivity extends Activity {
                     fmtNum(mergedCount[0]))
                     + (capped[0] > 0
                             ? " (capped: " + fmtNum(capped[0]) + ")" : ""));
-            buildShell();
+            // Appearance refresh (audit v2.53): imported theme/
+            // language/font must apply now, not after restart.
+            // Imported launcher icon + VPN notification language
+            // too (audit v2.54), like the manual pickers do.
+            fontRegular = null; fontBold = null;
+            initTheme();
+            applyLauncherIconQuiet(
+                    store.getStr("launcherIcon", "IconClassic"));
+            IcyWidgetProvider.refreshAll(this);
+            if (IcyVpnService.running
+                    || IcyVpnService.statusCode
+                            == IcyVpnService.ST_CONNECTING) {
+                try {
+                    startService(new Intent(this, IcyVpnService.class)
+                            .setAction(IcyVpnService.ACTION_REFRESH));
+                } catch (Throwable ignored) {}
+            }
+            recreate();
         });
     }
 
@@ -7950,6 +8306,33 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    static final String[] LAUNCHER_ALIASES = {"IconClassic",
+            "IconTeal", "IconMono", "IconAmber"};
+
+    /** Apply a stored/imported launcher icon without toast or
+     *  rebuild (audit v2.54); unknown values fall back classic. */
+    void applyLauncherIconQuiet(String chosen) {
+        if (!java.util.Arrays.asList(LAUNCHER_ALIASES)
+                .contains(chosen)) chosen = "IconClassic";
+        try {
+            android.content.pm.PackageManager pm =
+                    getPackageManager();
+            for (String alias : LAUNCHER_ALIASES) {
+                pm.setComponentEnabledSetting(
+                        new android.content.ComponentName(this,
+                                "com.ali.icyng." + alias),
+                        alias.equals(chosen)
+                                ? android.content.pm.PackageManager
+                                        .COMPONENT_ENABLED_STATE_ENABLED
+                                : android.content.pm.PackageManager
+                                        .COMPONENT_ENABLED_STATE_DISABLED,
+                        android.content.pm.PackageManager
+                                .DONT_KILL_APP);
+            }
+            store.setStr("launcherIcon", chosen);
+        } catch (Throwable ignored) {}
+    }
+
     void applyLauncherIcon(String chosen, String[] aliases) {
         android.content.pm.PackageManager pm = getPackageManager();
         for (String alias : aliases) {
@@ -8020,6 +8403,9 @@ public class MainActivity extends Activity {
     String localizeDigits(String s) { return s; } // numbers always English
 
     volatile String pendingBackupEnv;
+    private final java.util.concurrent.atomic.AtomicBoolean
+            backupExportInFlight =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     /** Clipboard fallback for backup: sensitive flag (API 33+),
      *  size cap and try/catch so a large envelope can never crash

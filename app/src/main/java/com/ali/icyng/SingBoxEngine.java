@@ -39,6 +39,8 @@ public final class SingBoxEngine {
     private volatile boolean running = false;
     private File configFile;
     private volatile long generation = 0;
+    /** Honoured waitPortsFree result (audit v2.52). */
+    public volatile boolean lastStopPortFree = true;
 
     public static boolean isSingBoxProtocol(String protocol) {
         return "tuic".equals(protocol) || "naive".equals(protocol)
@@ -424,7 +426,7 @@ public final class SingBoxEngine {
             try (BufferedReader r = new BufferedReader(
                     new InputStreamReader(check.getInputStream()))) {
                 String line; int guard = 0;
-                while ((line = r.readLine()) != null && guard++ < 50)
+                while ((line = Health.readBoundedLine(r, 4096)) != null && guard++ < 50)
                     synchronized (checkOut) {
                         checkOut.append(line).append('\n');
                     }
@@ -464,7 +466,7 @@ public final class SingBoxEngine {
             try (BufferedReader r = new BufferedReader(
                     new InputStreamReader(proc.getInputStream()))) {
                 String line;
-                while ((line = r.readLine()) != null) {
+                while ((line = Health.readBoundedLine(r, 4096)) != null) {
                     if (gen == generation && sink != null)
                         sink.log(Health.redact(line));
                 }
@@ -561,6 +563,10 @@ public final class SingBoxEngine {
                 }
             } catch (Exception ignored) {}
             process = null;
+            // Verify the loopback SOCKS port is really free before
+            // a restart/connect reuses it (bounded real check).
+            lastStopPortFree = AetherEngine.waitPortsFree(
+                    new int[]{SOCKS_PORT}, 3000);
         }
     }
 }

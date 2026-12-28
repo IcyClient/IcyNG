@@ -65,7 +65,7 @@ hardware).
 | Live log + explicit error stage | ✅ |
 | Simple update check inside About (latest release, opens browser; no in-app install) | ✅ 🧪 |
 | Widget / QS tile / notification (connect/disconnect/restart) | ✅ |
-- Six themes (blue default/amoled/teal/violet/amber/rose), dark/light.
+- Eight themes (blue default/teal/violet/amber/amoled/rose/mono/green) + dynamic color, dark/light.
 
 ## Deleted / out of scope (v2.8 appendix)
 

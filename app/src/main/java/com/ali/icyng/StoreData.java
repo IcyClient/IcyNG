@@ -108,6 +108,59 @@ public final class StoreData {
             "fragmentPackets", "fragmentLengths", "fragmentDelays",
             "updateIntervalHours", "speedFixV220"));
 
+    /** Empty-backup guard shared by paste/file import and apply
+     *  (audit v2.53): the file path previously skipped it. */
+    public static boolean isEmptyBackup(Data d) {
+        return d == null || (d.profiles.isEmpty()
+                && d.subscriptions.isEmpty() && d.rules.isEmpty()
+                && d.settings.isEmpty()
+                && (d.freeProfiles == null || d.freeProfiles.isEmpty())
+                // A per-app mode with no packages is still a real
+                // setting to restore (audit v2.54).
+                && (d.perApp == null
+                        || (d.perApp.packages.isEmpty()
+                                && Routing.PER_APP_OFF
+                                        .equals(d.perApp.mode)
+                                && !Routing.PER_APP_DISALLOW
+                                        .equals(d.perApp.lastMode))));
+    }
+
+    /** Legacy ids mapping to more than one distinct profile
+     *  (main or free): remapping would pick a wrong server. */
+    public static java.util.Set<String> legacyAmbiguousIds(
+            List<Profile> profiles, List<Profile> free) {
+        Map<String, String> seen = new LinkedHashMap<>();
+        java.util.Set<String> amb = new java.util.HashSet<>();
+        List<Profile> all = new ArrayList<>();
+        if (profiles != null) all.addAll(profiles);
+        if (free != null) all.addAll(free);
+        for (Profile pr : all) {
+            if (pr == null) continue;
+            String k = pr.computeLegacyId();
+            String prev = seen.putIfAbsent(k, pr.id);
+            if (prev != null && !prev.equals(pr.id)) amb.add(k);
+        }
+        return amb;
+    }
+
+    /** Unambiguous legacy -> canonical map (audit v2.53),
+     *  shared by decode and Store pref remap. */
+    public static Map<String, String> unambiguousLegacyMap(
+            List<Profile> profiles, List<Profile> free) {
+        java.util.Set<String> amb =
+                legacyAmbiguousIds(profiles, free);
+        Map<String, String> map = new LinkedHashMap<>();
+        List<Profile> all = new ArrayList<>();
+        if (profiles != null) all.addAll(profiles);
+        if (free != null) all.addAll(free);
+        for (Profile pr : all) {
+            if (pr == null) continue;
+            String k = pr.computeLegacyId();
+            if (!amb.contains(k)) map.putIfAbsent(k, pr.id);
+        }
+        return map;
+    }
+
     public static boolean backupSettingAllowed(String k) {
         return k != null && BACKUP_SETTINGS.contains(k);
     }
@@ -308,21 +361,14 @@ public final class StoreData {
             // Ambiguous legacy ids (delimiter collision, audit
             // v2.38) must not remap selection to the wrong server;
             // main profiles win over free-cache duplicates.
-            Map<String, String> legacyToNew = new LinkedHashMap<>();
-            java.util.Set<String> ambiguous = new java.util.HashSet<>();
-            for (Profile p : d.profiles) {
-                String k = p.computeLegacyId();
-                String prev = legacyToNew.putIfAbsent(k, p.id);
-                if (prev != null && !prev.equals(p.id)) ambiguous.add(k);
-            }
-            for (Profile p : d.freeProfiles) {
-                String k = p.computeLegacyId();
-                if (!legacyToNew.containsKey(k))
-                    legacyToNew.put(k, p.id);
-            }
-            for (String k : ambiguous) legacyToNew.remove(k);
+            Map<String, String> legacyToNew =
+                    unambiguousLegacyMap(d.profiles, d.freeProfiles);
+            java.util.Set<String> ambiguous =
+                    legacyAmbiguousIds(d.profiles, d.freeProfiles);
             if (legacyToNew.containsKey(d.selectedId))
                 d.selectedId = legacyToNew.get(d.selectedId);
+            else if (ambiguous.contains(d.selectedId))
+                d.selectedId = ""; // never keep a dead/wrong id
             String fav = d.settings.get("favoriteIds");
             if (fav != null && fav.startsWith("s:")) {
                 StringBuilder nb = new StringBuilder("s:");
@@ -331,6 +377,15 @@ public final class StoreData {
                     if (id.isEmpty()) continue;
                     if (!first) nb.append(',');
                     first = false;
+                    if (ambiguous.contains(id)) {
+                        // Drop ambiguous favorite instead of
+                        // keeping a dead legacy id (v2.53).
+                        if (nb.length() > 2
+                                && nb.charAt(nb.length() - 1) == ',')
+                            nb.setLength(nb.length() - 1);
+                        first = nb.length() <= 2;
+                        continue;
+                    }
                     nb.append(legacyToNew.getOrDefault(id, id));
                 }
                 d.settings.put("favoriteIds", nb.toString());

@@ -123,6 +123,23 @@ public final class AetherEditor {
         return changed;
     }
 
+    /** Reverse carrier (Psiphon carries the tunnel) runs MASQUE
+     *  over HTTP/2 only; the engine forces --h2 there. Normalize
+     *  the visible/saved transport to h2 so the editor never shows
+     *  HTTP/3 while the engine runs HTTP/2 (audit v2.47).
+     *  Returns true if anything changed. */
+    public static boolean normalizeReverseCombo(Fields f) {
+        if (f == null || !"reverse".equals(norm(f.psiphon))
+                || !overMasque(f.protocol)) {
+            return false;
+        }
+        boolean changed = false;
+        if (!"h2".equals(f.transport)) { f.transport = "h2"; changed = true; }
+        if (!"off".equals(f.opener)) { f.opener = "off"; changed = true; }
+        if (f.handshakePsiphon) { f.handshakePsiphon = false; changed = true; }
+        return changed;
+    }
+
     /** Apply a dialMode preset to fields (Decoy222 fills the decoy). */
     public static void applyDialModePreset(Fields f, String preset) {
         if (preset == null || preset.equals("default")) {
@@ -282,7 +299,10 @@ public final class AetherEditor {
             String transport, String psiphon, boolean handshakePsiphon) {
         java.util.Set<String> v = new java.util.HashSet<>();
         boolean om = overMasque(protocol);
-        boolean h2 = "h2".equals(norm(transport));
+        // Reverse is HTTP/2 on the wire whatever was stored: show
+        // fragment, hide opener/handshake (audit v2.47).
+        boolean h2 = "h2".equals(norm(transport))
+                || "reverse".equals(norm(psiphon));
         if (om) {
             v.add("transport"); v.add("masqueSni"); v.add("ech");
             v.add("fingerprint");
@@ -555,6 +575,7 @@ public final class AetherEditor {
         }
         f.extra.putAll(q);
         normalizeDialMode(f);
+        normalizeReverseCombo(f);
         return f;
     }
 
@@ -677,6 +698,11 @@ public final class AetherEditor {
         // list; there is no flag to skip it, so off is an explicit
         // error instead of a fake promise.
         if (!f.psiphonBundled) e.add("psiphon-bundled-off-unsupported");
+        // Editor WARP keys are wired to the engine identity, so a
+        // malformed/mismatched key is a clear save error here,
+        // never silently stored and ignored (audit v2.47).
+        String keyErr = AetherEngine.warpKeyError(f.privateKey, f.publicKey);
+        if (!keyErr.isEmpty()) e.add(keyErr);
         return e;
     }
 
@@ -789,6 +815,7 @@ public final class AetherEditor {
 
     public static Profile toProfile(Fields f, Profile base) {
         normalizeDialMode(f);
+        normalizeReverseCombo(f);
         // Transport choice must always be settable/saveable
         // (owner: HTTP/3 could not be set): fragment is h2-only
         // and opener is h3-only, so the dependent field clears
@@ -892,7 +919,11 @@ public final class AetherEditor {
     /** Redacted Aether command preview (no key material). */
     public static String previewCommand(Fields f) {
         Profile p = toProfile(f, null);
-        List<String> args = AetherEngine.buildArgs(p, "<native>", "<data>/aether");
+        // Preview must not show the dead fixed defaults: live
+        // session ports when running, else 0 = random at start.
+        List<String> args = AetherEngine.buildArgs(p, "<native>",
+                "<data>/aether", AetherEngine.sessionSocksPort(),
+                AetherEngine.sessionPsiphonPort());
         StringBuilder sb = new StringBuilder();
         for (String a : args) {
             if (sb.length() > 0) sb.append(' ');

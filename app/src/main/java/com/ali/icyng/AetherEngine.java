@@ -23,15 +23,62 @@ public final class AetherEngine {
      *  --psiphon -> --psiphon-bind 1821. */
     public static final int PSIPHON_SOCKS_PORT = 1821;
 
-    /** SOCKS port that actually exits through the chosen shape. */
+    /** Live session binds (audit v2.49): the engine SOCKS has no
+     *  auth flag upstream, so a FIXED loopback port let any app
+     *  ride the tunnel. Each engine start now binds fresh random
+     *  high ports (--bind / --psiphon-bind); only this process
+     *  knows them. 0 = no live session (defaults above). This is
+     *  mitigation, not auth: a local port scan could still find
+     *  the listener while connected. */
+    private static volatile int sessionSocksPort = 0;
+    private static volatile int sessionPsiphonPort = 0;
+    /** Owner of the static session ports (audit v2.50): a late
+     *  stop() from an old scan/connect must not clear a newer
+     *  session's ports and drop lookups to the fixed defaults. */
+    private static volatile Object sessionOwner = null;
+    private int mySocksPort = 0;
+    private int myPsiphonPort = 0;
+    /** Pure ownership check, JVM-tested. */
+    static boolean ownsSession(Object owner, Object self) {
+        return owner != null && owner == self;
+    }
+    public static int sessionSocksPort() { return sessionSocksPort; }
+    /** User inbound ports the allocator must never take (set by
+     *  the service before engine start). */
+    public static volatile java.util.Set<Integer> avoidPorts =
+            java.util.Collections.emptySet();
+    public static int sessionPsiphonPort() {
+        return sessionPsiphonPort;
+    }
+
+    /** Pick a free random high port (never the fixed engine /
+     *  sing-box / default proxy ports). */
+    public static int allocateSessionPort(
+            java.util.Set<Integer> avoid) {
+        java.security.SecureRandom rnd =
+                new java.security.SecureRandom();
+        for (int i = 0; i < 64; i++) {
+            int port = 40000 + rnd.nextInt(20000);
+            if (port == SOCKS_PORT || port == PSIPHON_SOCKS_PORT
+                    || port == 1820 || port == 10808
+                    || port == 10809 || port == 10810) continue;
+            if (avoid != null && avoid.contains(port)) continue;
+            if (portFree(port)) return port;
+        }
+        return 0;
+    }
+
+    /** SOCKS port that actually exits through the chosen shape:
+     *  the live random session bind when running, else default. */
     public static int socksPortFor(Profile p) {
         String psi = p.paramAny("psiphon", "psiphon_shape")
                 .toLowerCase(Locale.ROOT);
         if (psi.equals("chain") || psi.equals("inside")
                 || psi.equals("true") || psi.equals("1")) {
-            return PSIPHON_SOCKS_PORT;
+            return sessionPsiphonPort > 0
+                    ? sessionPsiphonPort : PSIPHON_SOCKS_PORT;
         }
-        return SOCKS_PORT;
+        return sessionSocksPort > 0 ? sessionSocksPort : SOCKS_PORT;
     }
 
     /** Reverse carrier (Psiphon carries the tunnel) runs MASQUE
@@ -107,6 +154,264 @@ public final class AetherEngine {
         return "";
     }
 
+    // ------------------------------------------------ WARP editor keys
+    // The editor's private/public key fields are wired to the engine
+    // identity (audit v2.46/v2.47): on engine start, validated keys
+    // replace the matching fields of the existing identity file(s)
+    // in the state dir (wg_private_key / wg_peer_public_key for
+    // WireGuard, key_pem for MASQUE — field names from the pinned
+    // engine's PersistedIdentity). No identity is ever fabricated:
+    // keys with no registered identity are a clear error, and key
+    // material never appears in logs, previews or error text.
+
+    /** "" when both keys are empty or well-formed, else an error
+     *  code: warp-private-key / warp-public-key / warp-key-pair.
+     *  Accepted: WireGuard X25519 base64 (32 bytes), MASQUE P-256
+     *  PKCS#8/SPKI base64, or PEM (EC/PRIVATE/PUBLIC KEY). A WG pair
+     *  must actually match (public derived from private). */
+    public static String warpKeyError(String priv, String pub) {
+        String pr = priv == null ? "" : priv.trim();
+        String pu = pub == null ? "" : pub.trim();
+        boolean privWg = Profile.validWgKey(pr);
+        boolean pubWg = Profile.validWgKey(pu);
+        if (!pr.isEmpty() && !privWg && !isMasquePrivateKey(pr)) {
+            return "warp-private-key";
+        }
+        if (!pu.isEmpty() && !pubWg && !isMasquePublicKey(pu)) {
+            return "warp-public-key";
+        }
+        // Mixed WG/MASQUE pair: one half would be silently
+        // inert in the identity (audit v2.52).
+        if ((privWg && !pu.isEmpty() && !pubWg)
+                || (pubWg && !pr.isEmpty() && !privWg)) {
+            return "warp-key-pair";
+        }
+        if (privWg && pubWg) {
+            String derived = X25519.fromPrivate(
+                    B64.decodeCanonical(pr)).publicKeyB64();
+            if (!derived.equals(pu)) return "warp-key-pair";
+        }
+        return "";
+    }
+
+    static boolean isMasquePrivateKey(String v) {
+        if (v.contains("-----BEGIN")
+                && v.contains("PRIVATE KEY-----")) {
+            return pemBodyBytes(v) >= 50;
+        }
+        byte[] b = B64.decodeCanonical(v);
+        // P-256 PKCS#8 is 67-121 bytes; never a 32-byte WG key.
+        return b != null && b.length >= 60 && b.length <= 200;
+    }
+
+    static boolean isMasquePublicKey(String v) {
+        if (v.contains("-----BEGIN")
+                && v.contains("PUBLIC KEY-----")) {
+            return pemBodyBytes(v) >= 60;
+        }
+        byte[] b = B64.decodeCanonical(v);
+        // P-256 SubjectPublicKeyInfo is 91 bytes.
+        return b != null && b.length >= 60 && b.length <= 200;
+    }
+
+    private static int pemBodyBytes(String pem) {
+        StringBuilder sb = new StringBuilder();
+        for (String line : pem.split("\\R")) {
+            String t = line.trim();
+            if (t.startsWith("-----")) continue;
+            sb.append(t);
+        }
+        byte[] b = B64.decodeCanonical(sb.toString());
+        return b == null ? -1 : b.length;
+    }
+
+    /** PEM form of a MASQUE private key (input PEM kept, PKCS#8
+     *  base64 wrapped). Caller validated the format first. */
+    static String masquePrivatePem(String priv) {
+        String v = priv.trim();
+        if (v.contains("-----BEGIN")) return v;
+        StringBuilder sb = new StringBuilder(
+                "-----BEGIN PRIVATE KEY-----\n");
+        for (int i = 0; i < v.length(); i += 64) {
+            sb.append(v, i, Math.min(v.length(), i + 64)).append('\n');
+        }
+        return sb.append("-----END PRIVATE KEY-----").toString();
+    }
+
+    /**
+     * Replace the key fields of one identity file's content.
+     * Returns the new content, the unchanged content when this file
+     * carries none of the fields for the given keys, or null when a
+     * field is present in a format we cannot rewrite safely (never
+     * a partial/guessed write). Only single-line quoted TOML values
+     * (with \n escapes for PEM) are rewritten.
+     */
+    public static String applyWarpKeysToIdentity(String content,
+            String priv, String pub) {
+        if (content == null) return null;
+        String pr = priv == null ? "" : priv.trim();
+        String pu = pub == null ? "" : pub.trim();
+        String out = content;
+        if (Profile.validWgKey(pr)) {
+            out = replaceTomlString(out, "wg_private_key", pr);
+            if (out == null) return null;
+        } else if (!pr.isEmpty()) {
+            out = replaceTomlString(out, "key_pem",
+                    masquePrivatePem(pr).replace("\n", "\\n"));
+            if (out == null) return null;
+        }
+        if (Profile.validWgKey(pu)) {
+            out = replaceTomlString(out, "wg_peer_public_key", pu);
+            if (out == null) return null;
+        }
+        // A MASQUE public key has no identity field (the peer cert
+        // is enrolled server-side); it is validated and stored in
+        // the profile only, never faked into the identity.
+        return out;
+    }
+
+    /** Replace `key = "..."` (single line). Unchanged when the key
+     *  is absent; null when present but not single-line quoted. */
+    private static String replaceTomlString(String content, String key,
+            String value) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "(?m)^(\\s*" + key + "\\s*=\\s*)(\"[^\"]*\"|'[^']*')"
+                        + "(\\s*(?:#.*)?)$").matcher(content);
+        if (m.find()) {
+            return m.replaceFirst(java.util.regex.Matcher.quoteReplacement(
+                    m.group(1) + "\"" + value + "\"" + m.group(3)));
+        }
+        if (java.util.regex.Pattern.compile(
+                "(?m)^\\s*" + key + "\\s*=").matcher(content).find()) {
+            return null; // present, unrewritable format
+        }
+        return content;
+    }
+
+    static boolean identityHasKeyField(String content, String priv,
+            String pub) {
+        if (content == null) return false;
+        String pr = priv == null ? "" : priv.trim();
+        String pu = pub == null ? "" : pub.trim();
+        if (Profile.validWgKey(pr)
+                && content.contains("wg_private_key")) return true;
+        if (!pr.isEmpty() && !Profile.validWgKey(pr)
+                && content.contains("key_pem")) return true;
+        return Profile.validWgKey(pu)
+                && content.contains("wg_peer_public_key");
+    }
+
+    /**
+     * Apply the profile's editor WARP keys to the identity files in
+     * stateDir. Returns "" on success (or when no keys are set), or
+     * an error code with no key material: a warpKeyError code,
+     * "warp-identity-missing" (keys set but no registered identity
+     * carries them — register first), or "warp-identity-format".
+     * Writes are atomic (tmp+rename) and owner-only.
+     */
+    public static String applyWarpKeys(File stateDir, Profile p) {
+        if (p == null) return "";
+        String priv = p.paramAny("privateKey", "private_key");
+        if (priv.isEmpty() && p.credential != null) {
+            // Editor saves the private key as the credential too.
+            String cred = p.credential.trim();
+            if (Profile.validWgKey(cred) || isMasquePrivateKey(cred)) {
+                priv = cred;
+            }
+        }
+        String pub = p.paramAny("publicKey", "public_key");
+        if (priv.trim().isEmpty() && pub.trim().isEmpty()) return "";
+        String err = warpKeyError(priv, pub);
+        if (!err.isEmpty()) return err;
+        if (stateDir == null) return "warp-identity-missing";
+        File[] files = stateDir.listFiles();
+        if (files == null) return "warp-identity-missing";
+        // Two-phase apply (audit v2.52): compute every file's
+        // new content first; a format error in a later file
+        // must not leave earlier identity files already
+        // rewritten with the new keys (partial apply).
+        java.util.List<Object[]> planned = new java.util.ArrayList<>();
+        boolean applied = false;
+        for (File f : files) {
+            if (!f.isFile() || !isIdentityFile(f.getName())) continue;
+            if (f.length() > 262144) return "warp-identity-format";
+            String content;
+            try {
+                content = new String(java.nio.file.Files.readAllBytes(
+                        f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return "warp-identity-format";
+            }
+            if (!identityHasKeyField(content, priv, pub)) continue;
+            // WG pair must land both fields in one identity;
+            // a single-field file is partial success (v2.52).
+            if (Profile.validWgKey(priv.trim())
+                    && Profile.validWgKey(pub.trim())
+                    && !(content.contains("wg_private_key")
+                        && content.contains("wg_peer_public_key"))) {
+                return "warp-identity-format";
+            }
+            String next = applyWarpKeysToIdentity(content, priv, pub);
+            if (next == null) return "warp-identity-format";
+            planned.add(new Object[]{f, content, next});
+            applied = true;
+        }
+        java.util.List<Object[]> written = new java.util.ArrayList<>();
+        for (Object[] plan : planned) {
+            File f = (File) plan[0];
+            String content = (String) plan[1];
+            String next = (String) plan[2];
+            if (next.equals(content)) continue;
+            File tmp = new File(stateDir, f.getName() + ".tmp");
+            try {
+                tmp.delete();
+                try (java.io.FileOutputStream fos =
+                        new java.io.FileOutputStream(tmp)) {
+                    tmp.setReadable(false, false);
+                    tmp.setReadable(true, true);
+                    tmp.setWritable(false, false);
+                    tmp.setWritable(true, true);
+                    fos.write(next.getBytes(
+                            java.nio.charset.StandardCharsets.UTF_8));
+                    fos.getFD().sync();
+                }
+                if (!tmp.renameTo(f)) throw new java.io.IOException();
+                written.add(plan);
+            } catch (Exception e) {
+                tmp.delete();
+                // Roll back files already rewritten.
+                for (Object[] w : written) {
+                    try {
+                        java.nio.file.Files.write(((File) w[0]).toPath(),
+                                ((String) w[1]).getBytes(
+                                    java.nio.charset.StandardCharsets.UTF_8));
+                    } catch (Exception ignored) {}
+                }
+                return "warp-identity-format";
+            }
+        }
+        // MASQUE public-only: nothing to write, but still require a
+        // registered identity so the key is not silently inert.
+        if (!applied && Profile.validWgKey(pub.trim())) {
+            return "warp-identity-missing";
+        }
+        if (!applied && !priv.trim().isEmpty()) {
+            return "warp-identity-missing";
+        }
+        return "";
+    }
+
+    /** Exit country may be routed through Psiphon egress only when
+     *  Psiphon is the exit (chain/only, or off -> chain is added).
+     *  In reverse, Psiphon only carries the WARP tunnel: the exit
+     *  is the WARP side, so deriving the carrier region from the
+     *  chosen exit country would fake the exit (audit v2.47). */
+    public static boolean psiphonRegionFromExitLoc(String shape) {
+        String s = shape == null ? "" : shape.trim()
+                .toLowerCase(Locale.ROOT);
+        return !s.equals("reverse");
+    }
+
     public String lastLog() {
         synchronized (lastLines) {
             return lastLines.isEmpty() ? "" : lastLines.peekLast();
@@ -163,10 +468,21 @@ public final class AetherEngine {
 
     /** Pure aether:// / psiphon:// params -> CLI args (unit-tested). */
     public static List<String> buildArgs(Profile p, String nativeLibDir, String stateDir) {
+        return buildArgs(p, nativeLibDir, stateDir,
+                SOCKS_PORT, PSIPHON_SOCKS_PORT);
+    }
+
+    public static List<String> buildArgs(Profile p,
+            String nativeLibDir, String stateDir,
+            int socksPort, int psiphonPort) {
         List<String> args = new ArrayList<>();
         args.add(new File(nativeLibDir, "libaether.so").getAbsolutePath());
         args.add("--bind");
-        args.add("127.0.0.1:" + SOCKS_PORT);
+        args.add("127.0.0.1:" + socksPort);
+        if (psiphonPort > 0) {
+            args.add("--psiphon-bind");
+            args.add("127.0.0.1:" + psiphonPort);
+        }
         args.add("--native-lib-dir");
         args.add(nativeLibDir);
         args.add("--psiphon-bin");
@@ -480,6 +796,34 @@ public final class AetherEngine {
             SCAN_ACTIVE = new java.util.concurrent.atomic.AtomicBoolean(false);
     private static volatile ScanSession activeScanSession;
     private static volatile AetherEngine activeScanEngine;
+    /** Owner token of the SCAN_ACTIVE claim (a ScanSession for a
+     *  scan, a unique token for WARP registration). Only the owner
+     *  may release it: a cancelled scan's late cleanup must never
+     *  clear a NEW scan/connect claim (audit v2.47). */
+    private static volatile Object scanClaimOwner;
+
+    /** Atomically claim the scan/engine ports for owner. */
+    public static synchronized boolean claimScan(Object owner) {
+        if (owner == null || scanClaimOwner != null
+                || !SCAN_ACTIVE.compareAndSet(false, true)) {
+            return false;
+        }
+        scanClaimOwner = owner;
+        return true;
+    }
+
+    /** Release the claim only if owner still holds it. Returns
+     *  true when this call released it. */
+    public static synchronized boolean releaseScanClaim(Object owner) {
+        if (owner == null || scanClaimOwner != owner) return false;
+        scanClaimOwner = null;
+        if (activeScanSession == owner) {
+            activeScanSession = null; activeScanEngine = null;
+        }
+        SCAN_ACTIVE.set(false);
+        return true;
+    }
+
     public static void registerScan(ScanSession s, AetherEngine e) {
         activeScanSession = s; activeScanEngine = e;
         // No total time cap (owner 2026-12-28: remove the scan
@@ -494,13 +838,22 @@ public final class AetherEngine {
         }
     }
     /** Cancel a running scan from outside its sheet (activity
-     *  destroy / sheet close) so it never orphans. */
+     *  destroy / sheet close) so it never orphans. The claim is
+     *  released as soon as the engine has really stopped (ports
+     *  verified free by stop()), so a new scan/connect can start
+     *  immediately instead of waiting for the scan thread's late
+     *  cleanup; the cancelled session records no late result. */
     public static void cancelActiveScan() {
         ScanSession s = activeScanSession;
         AetherEngine e = activeScanEngine;
         if (s != null) s.cancel();
-        if (e != null) new Thread(() -> {
+        if (e == null) {
+            if (s != null) releaseScanClaim(s);
+            return;
+        }
+        new Thread(() -> {
             try { e.stop(); } catch (Exception ignored) {}
+            if (s != null) releaseScanClaim(s);
         }, "aether-scan-cancel").start();
     }
 
@@ -662,9 +1015,12 @@ public final class AetherEngine {
          *  so a dead round never hangs the scan forever. */
         public static long roundTimeoutMs(String scanMode, int round) {
             long base;
-            // Per-round budgets inside the 15s total cap: a round
-            // that has not selected+proven an endpoint by then is
-            // restarted fresh (scan_fresh) instead of waited out.
+            // Per-round budget ONLY (audit v2.48): there is no
+            // overall scan cap. A round that has not proven an
+            // endpoint restarts fresh; rounds continue until a
+            // healthy endpoint, user cancel, or definite engine
+            // failure. Cancel is immediate and late results are
+            // not recorded (scan-cancel token).
             switch (scanMode == null ? "" : scanMode.toLowerCase(Locale.ROOT)) {
                 case "balanced": base = 20_000; break;
                 case "thorough": base = 30_000; break;
@@ -733,17 +1089,43 @@ public final class AetherEngine {
         } else {
             tacticsFile.delete();
         }
+        // Editor WARP keys really apply to the engine identity
+        // before launch; an invalid key or a missing registered
+        // identity is a clear error, never silently ignored and
+        // never logged with key material (audit v2.47).
+        String keyErr = applyWarpKeys(stateDir, p);
+        if (!keyErr.isEmpty()) {
+            throw new IllegalStateException(
+                    "WARP key not applied: " + keyErr
+                    + " (register WARP keys first, or clear the"
+                    + " editor key fields)");
+        }
         // Refuse to start over a squatter/orphan listener: its
         // SOCKS would otherwise pass waitSocks/probe and claim
         // Connected with the wrong exit (audit v2.33).
-        for (int port : new int[]{SOCKS_PORT, PSIPHON_SOCKS_PORT}) {
+        java.util.Set<Integer> avoid =
+                new java.util.HashSet<>(avoidPorts);
+        int newSocks = allocateSessionPort(avoid);
+        if (newSocks > 0) avoid.add(newSocks);
+        int newPsiphon = allocateSessionPort(avoid);
+        if (newSocks <= 0 || newPsiphon <= 0) {
+            throw new IllegalStateException(
+                    "no free engine session port");
+        }
+        for (int port : new int[]{newSocks, newPsiphon}) {
             try (Socket probe = new Socket()) {
                 probe.connect(new InetSocketAddress("127.0.0.1", port), 300);
                 throw new IllegalStateException(
                         "engine port " + port + " already in use");
             } catch (java.io.IOException free) { /* expected */ }
         }
-        List<String> args = buildArgs(p, nativeLibDir, stateDir.getAbsolutePath());
+        mySocksPort = newSocks;
+        myPsiphonPort = newPsiphon;
+        sessionOwner = this;
+        sessionSocksPort = newSocks;
+        sessionPsiphonPort = newPsiphon;
+        List<String> args = buildArgs(p, nativeLibDir,
+                stateDir.getAbsolutePath(), newSocks, newPsiphon);
         ProcessBuilder pb = new ProcessBuilder(args);
         pb.directory(stateDir);
         pb.redirectErrorStream(true);
@@ -760,7 +1142,7 @@ public final class AetherEngine {
             try (BufferedReader r = new BufferedReader(
                     new InputStreamReader(proc.getInputStream()))) {
                 String line;
-                while ((line = r.readLine()) != null) {
+                while ((line = Health.readBoundedLine(r, 4096)) != null) {
                     String clean = Health.redact(line);
                     synchronized (lastLines) {
                         lastLines.addLast(clean);
@@ -781,7 +1163,8 @@ public final class AetherEngine {
      *  succeeding against the NEXT session's listener (same port)
      *  and resurrecting the old session (start-after-stop). */
     public boolean waitSocks(long timeoutMs) {
-        return waitSocks(SOCKS_PORT, timeoutMs);
+        return waitSocks(sessionSocksPort > 0
+                ? sessionSocksPort : SOCKS_PORT, timeoutMs);
     }
 
     public boolean waitSocks(int port, long timeoutMs) {
@@ -841,7 +1224,7 @@ public final class AetherEngine {
      *  timeout (owner: cancel must really cut probes now).
      *  Generation-tagged so a stale probe can neither clear nor
      *  be mistaken for the next session's probe. */
-    private volatile java.net.HttpURLConnection activeProbe;
+    private volatile Health.SocketHolder activeProbe;
     private volatile long activeProbeGen = -1;
 
     public long probeSocksOnce(int port, int timeoutMs, int attempt) {
@@ -850,6 +1233,11 @@ public final class AetherEngine {
                 PROBE_URLS[Math.abs(attempt) % PROBE_URLS.length], this, gen);
         // A stop/start during the probe invalidates its result:
         // it may have ridden the next session's engine.
+        if (gen == generation && ms > 0 && process != null) {
+            // Scan path uses probe-once: remember the child tree
+            // here too or stop() cannot reap an orphan (v2.48).
+            rememberTree(process);
+        }
         return gen == generation ? ms : Health.PING_FAILED;
     }
 
@@ -861,46 +1249,36 @@ public final class AetherEngine {
     static long probeUrlOnce(int port, int timeoutMs, String url,
                              AetherEngine owner, long gen) {
         long t0 = System.nanoTime();
-        java.net.HttpURLConnection c = null;
+        Health.SocketHolder holder = new Health.SocketHolder();
         try {
-            java.net.Proxy proxy = new java.net.Proxy(
-                    java.net.Proxy.Type.SOCKS,
-                    new InetSocketAddress("127.0.0.1", port));
-            c = (java.net.HttpURLConnection)
-                    new java.net.URL(url).openConnection(proxy);
             if (owner != null) {
                 if (gen != owner.generation) return Health.PING_FAILED;
-                owner.activeProbe = c;
+                owner.activeProbe = holder;
                 owner.activeProbeGen = gen;
-                // Stop may have landed between the check and the
-                // publish: disconnect ourselves, stop() may have
-                // already read a stale/null activeProbe.
                 if (gen != owner.generation) {
-                    c.disconnect();
+                    holder.close();
                     return Health.PING_FAILED;
                 }
             }
             int t = Math.max(1000, timeoutMs);
-            // SOCKS connect is loopback to the engine: it either
-            // answers at once or the listener is dead. The read
-            // timeout carries the real tunnel RTT budget.
-            c.setConnectTimeout(Math.min(t, 1000));
-            c.setReadTimeout(t);
-            c.setUseCaches(false);
-            c.setInstanceFollowRedirects(false);
-            int code = c.getResponseCode();
-            if (code >= 200 && code < 400) {
-                return Health.pingMsFromNanos(System.nanoTime() - t0);
+            // Domain-form SOCKS (audit v2.49): java.net.Proxy
+            // resolved the probe hostname locally, leaking DNS
+            // outside the tunnel on every engine probe.
+            Health.SocksHttpResponse r = Health.fetchViaSocks(
+                    port, "", "", url, null, t, 65536, holder);
+            if (r.status >= 200 && r.status < 400) {
+                return Health.pingMsFromNanos(
+                        System.nanoTime() - t0);
             }
             return Health.PING_FAILED;
         } catch (Exception e) {
             return Health.PING_FAILED;
         } finally {
-            if (owner != null && owner.activeProbe == c) {
+            if (owner != null && owner.activeProbe == holder) {
                 owner.activeProbe = null;
                 owner.activeProbeGen = -1;
             }
-            if (c != null) c.disconnect();
+            holder.close();
         }
     }
 
@@ -1141,15 +1519,51 @@ public final class AetherEngine {
         else proc.destroy();
     }
 
+    /** Real check: no listener holds 127.0.0.1:port now. A bind
+     *  probe (SO_REUSEADDR) distinguishes a live listener from
+     *  TIME_WAIT remnants of the just-stopped engine, which a
+     *  connect probe cannot and which must not block restart. */
+    public static boolean portFree(int port) {
+        try (java.net.ServerSocket probe = new java.net.ServerSocket()) {
+            probe.setReuseAddress(true);
+            probe.bind(new InetSocketAddress("127.0.0.1", port));
+            return true;
+        } catch (java.io.IOException busy) {
+            return false;
+        }
+    }
+
+    /** Bounded wait until every port is really free (polled with
+     *  real bind checks, never a fixed sleep alone). Returns
+     *  true when all ports are free before the deadline. */
+    public static boolean waitPortsFree(int[] ports, long timeoutMs) {
+        long deadline = System.currentTimeMillis()
+                + Math.max(0, timeoutMs);
+        while (true) {
+            boolean allFree = true;
+            for (int port : ports) {
+                if (!portFree(port)) { allFree = false; break; }
+            }
+            if (allFree) return true;
+            if (System.currentTimeMillis() >= deadline) return false;
+            try { Thread.sleep(50); }
+            catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+    }
+
     public synchronized void stop() {
         generation++;
         running = false;
-        java.net.HttpURLConnection probe = activeProbe;
+        Health.SocketHolder probe = activeProbe;
         if (probe != null) {
-            try { probe.disconnect(); } catch (Exception ignored) {}
+            probe.close();
             activeProbe = null;
             activeProbeGen = -1;
         }
+        final int[] sessionPorts = enginePorts(mySocksPort, myPsiphonPort);
         if (tacticsFile != null) { tacticsFile.delete(); tacticsFile = null; }
         final Process proc = process;
         process = null;
@@ -1167,7 +1581,24 @@ public final class AetherEngine {
             if (!dup) tree.add(e);
         }
         knownTree = new ArrayList<>();
-        if (proc == null && tree.isEmpty()) return;
+        if (proc == null && tree.isEmpty()) {
+            // Orphan child may still hold a port even with no
+            // known tree (audit v2.48): verify, never claim clean
+            // blind. Free ports return at once.
+            if (ownsSession(sessionOwner, this)) {
+                sessionSocksPort = 0;
+                sessionPsiphonPort = 0;
+                sessionOwner = null;
+            }
+            mySocksPort = 0; myPsiphonPort = 0;
+            if (!waitPortsFree(sessionPorts, 3000)) {
+                synchronized (lastLines) {
+                    lastLines.addLast(
+                        "engine port still busy after stop");
+                }
+            }
+            return;
+        }
         signalTree(tree, 15); // SIGTERM children first
         if (proc != null) {
             try { proc.destroy(); } catch (Exception ignored) {}
@@ -1223,5 +1654,46 @@ public final class AetherEngine {
             reaper.setDaemon(true);
             reaper.start();
         }
+        // Restart/connect reuses these loopback ports at once:
+        // verify with real bind checks that the listener is
+        // actually gone before returning (bounded; a foreign
+        // squatter is not waited on forever) (audit v2.47).
+        // Result honoured (audit v2.52): a still-busy port is
+        // logged, never silently claimed clean.
+        if (!waitPortsFree(sessionPorts, 3000)) {
+            synchronized (lastLines) {
+                lastLines.addLast(
+                    "engine port still busy after stop");
+            }
+        }
+        if (ownsSession(sessionOwner, this)) {
+            sessionSocksPort = 0;
+            sessionPsiphonPort = 0;
+            sessionOwner = null;
+        }
+        mySocksPort = 0; myPsiphonPort = 0;
+    }
+
+    /** Ports this session may hold: random session binds plus
+     *  the legacy fixed defaults (orphan from an older build). */
+    static int[] enginePorts() {
+        return enginePorts(sessionSocksPort, sessionPsiphonPort);
+    }
+    static int[] enginePorts(int socks, int psiphon) {
+        java.util.LinkedHashSet<Integer> ports =
+                new java.util.LinkedHashSet<>();
+        if (socks > 0) ports.add(socks);
+        if (psiphon > 0) ports.add(psiphon);
+        // Legacy fixed ports only for the no-session orphan check:
+        // waiting on a squatter there delayed every disconnect of
+        // a random-port session (audit v2.50).
+        if (ports.isEmpty()) {
+            ports.add(SOCKS_PORT);
+            ports.add(PSIPHON_SOCKS_PORT);
+        }
+        int[] out = new int[ports.size()];
+        int i = 0;
+        for (int p : ports) out[i++] = p;
+        return out;
     }
 }
