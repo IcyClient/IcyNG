@@ -204,6 +204,7 @@ public class IcyVpnService extends VpnService {
             return START_NOT_STICKY;
         }
         if (ACTION_STOP.equals(action)) {
+            persistWasConnected(false, "");
             int stopGen = generation.incrementAndGet();
             generationSnapshot = stopGen;
             stopAllAsync(stopGen);
@@ -268,6 +269,7 @@ public class IcyVpnService extends VpnService {
         }
         if (ACTION_TOGGLE.equals(action)) {
             if (running || statusCode == ST_CONNECTING) {
+                persistWasConnected(false, "");
                 int stopGen = generation.incrementAndGet();
                 generationSnapshot = stopGen;
                 stopAllAsync(stopGen);
@@ -330,6 +332,20 @@ public class IcyVpnService extends VpnService {
             Health.cancelDirectFetches();
         }
     }
+    /** Persist was-connected (v2.56): an app update kills the
+     *  process and TUN; BootReceiver reconnects on
+     *  MY_PACKAGE_REPLACED only when this flag says the VPN was
+     *  actually connected, regardless of connectAfterBoot.
+     *  Commit, not apply: the process may die immediately. */
+    void persistWasConnected(boolean connected, String profileId) {
+        try {
+            Store st = new Store(this);
+            st.setBoolCommit("wasConnected", connected);
+            st.setStrCommit("wasConnectedProfileId",
+                    connected && profileId != null ? profileId : "");
+        } catch (Throwable ignored) {}
+    }
+
     /** Zero ALL speeds incl. direct: several paths zeroed only
      *  proxy speed, so direct speed stayed stale after
      *  disconnect/restart (audit v2.44A). */
@@ -518,6 +534,7 @@ public class IcyVpnService extends VpnService {
      *  back to the bundled copy instead of being kept. */
     public static boolean extractGeoAssets(Context ctx) {
         File dir = ctx.getFilesDir();
+        GeoUpdate.recoverGeoSet(dir);
         boolean allOk = true;
         for (String name : new String[]{"geoip.dat", "geosite.dat"}) {
             File out = new File(dir, name);
@@ -936,6 +953,11 @@ public class IcyVpnService extends VpnService {
                 // credentials; the Xray hop presents them.
                 o.engineSocksUser = o.loopbackUser;
                 o.engineSocksPass = o.loopbackPass;
+                // Random session port (v2.56) must never take a
+                // user inbound port.
+                AetherEngine.avoidPorts = new java.util.HashSet<>(
+                        java.util.Arrays.asList(o.socksPort,
+                        o.httpPort, o.lanSocksPort, o.lanHttpPort));
                 singBoxEngine.start(p, nativeDir,
                         new java.io.File(getFilesDir(), "singbox"),
                         line -> logRawRedacted(line),
@@ -949,7 +971,8 @@ public class IcyVpnService extends VpnService {
                     singBoxActive = false;
                     return getString(R.string.log_singbox_timeout);
                 }
-                config = XrayConfig.buildSocksHop(SingBoxEngine.SOCKS_PORT, o);
+                config = XrayConfig.buildSocksHop(
+                        singBoxEngine.socksPort(), o);
             } else if (XrayConfig.needsEngine(p)
                     || XrayConfig.needsEngine(o.chainProfile)) {
                 // Aether/Psiphon engine: as the main profile, or as the
@@ -1098,9 +1121,19 @@ public class IcyVpnService extends VpnService {
                 AetherEngine.avoidPorts = new java.util.HashSet<>(
                         java.util.Arrays.asList(o.socksPort,
                         o.httpPort, o.lanSocksPort, o.lanHttpPort));
-                aetherEngine.start(engineProfile, nativeDir,
-                        new java.io.File(getFilesDir(), "aether"),
-                        line -> logRawRedacted(line));
+                try {
+                    aetherEngine.start(engineProfile, nativeDir,
+                            new java.io.File(getFilesDir(), "aether"),
+                            line -> logRawRedacted(line));
+                } catch (IllegalStateException e) {
+                    if ("NO_ENDPOINT_SAVED".equals(e.getMessage())) {
+                        // Suggest the manual scan; never replace
+                        // the endpoint silently (owner v2.56).
+                        return getString(
+                                R.string.ae_no_endpoint_manual);
+                    }
+                    throw e;
+                }
                 aetherActive = true;
                 // Stop may have landed during engine.start: tear
                 // down now instead of orphaning the engine until
@@ -1265,8 +1298,44 @@ public class IcyVpnService extends VpnService {
                     log("log_stage_failed", stage, perAppError);
                     return "NR:" + perAppError;
                 }
-                if (Build.VERSION.SDK_INT >= 29) b.setMetered(false);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    // Metered follows the physical network
+                    // (v2.56): unconditional false hid mobile
+                    // data metering from apps.
+                    boolean notMetered = true;
+                    try {
+                        android.net.ConnectivityManager cmM =
+                                getSystemService(android.net
+                                        .ConnectivityManager.class);
+                        android.net.Network act = cmM == null
+                                ? null : cmM.getActiveNetwork();
+                        android.net.NetworkCapabilities caps =
+                                act == null ? null : cmM
+                                        .getNetworkCapabilities(act);
+                        if (caps != null && caps.hasCapability(
+                                android.net.NetworkCapabilities
+                                        .NET_CAPABILITY_NOT_VPN)) {
+                            notMetered = caps.hasCapability(
+                                    android.net.NetworkCapabilities
+                                            .NET_CAPABILITY_NOT_METERED);
+                        }
+                    } catch (Throwable ignored) {}
+                    b.setMetered(!notMetered);
+                }
                 if (!claimResources(gen)) return "cancelled";
+                // Physical network BEFORE establish replaces the
+                // default with our own TUN (v2.56).
+                android.net.Network physical = null;
+                try {
+                    android.net.ConnectivityManager cm0 =
+                            getSystemService(android.net
+                                    .ConnectivityManager.class);
+                    android.net.Network active = cm0 == null
+                            ? null : cm0.getActiveNetwork();
+                    if (isUnderlyingCandidate(cm0, active)) {
+                        physical = active;
+                    }
+                } catch (Throwable ignored) {}
                 android.os.ParcelFileDescriptor oldTun = tun;
                 android.os.ParcelFileDescriptor newTun;
                 try {
@@ -1285,6 +1354,7 @@ public class IcyVpnService extends VpnService {
                 }
                 tun = newTun;
                 tunOwnerGen = gen;
+                applyUnderlyingNetworks(physical);
                 if (oldTun != null && oldTun != tun) {
                     try { oldTun.close(); } catch (Throwable ignored) {}
                 }
@@ -1377,6 +1447,7 @@ public class IcyVpnService extends VpnService {
                 } else {
                     running = true;
                     statusCode = ST_CONNECTED; statusArg = "";
+                    persistWasConnected(true, activeId);
                     syncFetchGate();
                     Updater.sessionSocksPort = o.socksPort;
                     Updater.sessionSocksUser = sessionLoopbackUser;
@@ -1399,7 +1470,12 @@ public class IcyVpnService extends VpnService {
             updateNotification();
             refreshSurfaces();
             startStats(gen);
-            fetchExitIp(o.socksPort);
+            // Exit-IP auto-check toggle (v2.56): off means no
+            // third-party trace/ipapi call on connect; the Home
+            // row stays and a manual tap still checks.
+            if (store.getBool("exitIpAuto", true)) {
+                fetchExitIp(o.socksPort);
+            }
             return null;
         } catch (Throwable e) {
             // Native core/engine failures surface as Error
@@ -1753,11 +1829,22 @@ public class IcyVpnService extends VpnService {
             try {
                 Thread.sleep(1200);
                 if (!running || gen != generation.get()) return;
+                // User connInfoUrl really applies (v2.56: it was
+                // only read by the dead manual path); status is
+                // checked before parsing an error body.
+                String infoUrl = new Store(this).getStr(
+                        "connInfoUrl",
+                        "https://www.cloudflare.com/cdn-cgi/trace");
+                if (infoUrl == null
+                        || !infoUrl.startsWith("https://")) {
+                    infoUrl =
+                        "https://www.cloudflare.com/cdn-cgi/trace";
+                }
                 Health.HttpsResult r = Health.httpsGetViaSocks(
-                        socksPort, user, pass,
-                        "https://www.cloudflare.com/cdn-cgi/trace",
-                        10000);
-                ExitInfo.Result info = ExitInfo.parse(r.body);
+                        socksPort, user, pass, infoUrl, 10000);
+                ExitInfo.Result info = r.status == 200
+                        ? ExitInfo.parse(r.body)
+                        : ExitInfo.parse("");
                 // Measured city/country through the same tunnel
                 // (country selection is country-level only; the
                 // real city is shown, never promised).
@@ -1765,7 +1852,9 @@ public class IcyVpnService extends VpnService {
                     Health.HttpsResult r2 = Health.httpsGetViaSocks(
                             socksPort, user, pass,
                             "https://ipapi.co/json/", 10000);
-                    ExitInfo.Result second = ExitInfo.parse(r2.body);
+                    ExitInfo.Result second = r2.status == 200
+                            ? ExitInfo.parse(r2.body)
+                            : ExitInfo.parse("");
                     if (second.hasIp()) info = second;
                 } catch (Exception ignored) { /* trace result stands */ }
                 if (info.hasIp() && running && gen == generation.get()) {
@@ -2058,6 +2147,41 @@ public class IcyVpnService extends VpnService {
     }
 
     private android.net.ConnectivityManager.NetworkCallback netCallback;
+    private android.net.ConnectivityManager.NetworkCallback
+            underlyingCallback;
+    private volatile android.net.Network underlyingNetwork;
+
+    /** True for a real (non-VPN) network with internet. */
+    private boolean isUnderlyingCandidate(
+            android.net.ConnectivityManager cm,
+            android.net.Network n) {
+        if (cm == null || n == null) return false;
+        try {
+            android.net.NetworkCapabilities caps =
+                    cm.getNetworkCapabilities(n);
+            return caps != null
+                    && caps.hasCapability(android.net
+                            .NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && caps.hasCapability(android.net
+                            .NetworkCapabilities.NET_CAPABILITY_NOT_VPN);
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /** Tell Android which physical network carries the VPN
+     *  (v2.56): without setUnderlyingNetworks the system cannot
+     *  attribute meteredness/roaming correctly and may keep
+     *  sockets bound to a dead Wi-Fi after a switch. Null
+     *  restores system default selection. */
+    private void applyUnderlyingNetworks(
+            android.net.Network n) {
+        underlyingNetwork = n;
+        try {
+            setUnderlyingNetworks(n == null ? null
+                    : new android.net.Network[]{n});
+        } catch (Throwable ignored) {}
+    }
     private void watchNetwork() {
         try {
             android.net.ConnectivityManager cm = getSystemService(
@@ -2162,6 +2286,57 @@ public class IcyVpnService extends VpnService {
                 }
             };
             cm.registerDefaultNetworkCallback(netCallback);
+            // Track the PHYSICAL network separately: once the VPN
+            // is default, underlying Wi-Fi<->mobile switches do
+            // not fire the default callback (v2.56).
+            if (underlyingCallback == null) {
+                underlyingCallback = new android.net
+                        .ConnectivityManager.NetworkCallback() {
+                    @Override public void onAvailable(
+                            android.net.Network network) {
+                        android.net.ConnectivityManager cm2 =
+                                getSystemService(android.net
+                                        .ConnectivityManager.class);
+                        if (running && tun != null
+                                && isUnderlyingCandidate(
+                                        cm2, network)) {
+                            applyUnderlyingNetworks(network);
+                        }
+                    }
+                    @Override public void onLost(
+                            android.net.Network network) {
+                        if (network != null
+                                && network.equals(
+                                        underlyingNetwork)) {
+                            applyUnderlyingNetworks(null);
+                        }
+                    }
+                    @Override public void onCapabilitiesChanged(
+                            android.net.Network network,
+                            android.net.NetworkCapabilities caps) {
+                        if (running && tun != null && caps != null
+                                && caps.hasCapability(android.net
+                                        .NetworkCapabilities
+                                        .NET_CAPABILITY_NOT_VPN)
+                                && caps.hasCapability(android.net
+                                        .NetworkCapabilities
+                                        .NET_CAPABILITY_INTERNET)) {
+                            applyUnderlyingNetworks(network);
+                        }
+                    }
+                };
+                android.net.NetworkRequest req =
+                        new android.net.NetworkRequest.Builder()
+                        .addCapability(android.net
+                                .NetworkCapabilities
+                                .NET_CAPABILITY_INTERNET)
+                        .addCapability(android.net
+                                .NetworkCapabilities
+                                .NET_CAPABILITY_NOT_VPN)
+                        .build();
+                cm.registerNetworkCallback(req,
+                        underlyingCallback);
+            }
         } catch (Exception ignored) {}
     }
     private Profile findProfile(String id) {
@@ -2222,6 +2397,10 @@ public class IcyVpnService extends VpnService {
     }
     private void stopAllLocked() { stopAllLocked(true); }
     private void stopAllLocked(boolean bump) {
+        // Terminal error: never resurrect after update (v2.56).
+        // A plain teardown while CONNECTED (update kill) keeps
+        // the flag.
+        if (statusCode == ST_ERROR) persistWasConnected(false, "");
         // Every stop invalidates in-flight starts/recovery loops,
         // whichever caller forgot to bump generation (audit v2.23).
         if (bump) generationSnapshot = generation.incrementAndGet();
@@ -2247,6 +2426,7 @@ public class IcyVpnService extends VpnService {
 
     @Override
     public void onRevoke() {
+        persistWasConnected(false, "");
         int gen = generation.incrementAndGet();
         generationSnapshot = gen;
         // Async teardown: onRevoke runs on the main thread and
@@ -2267,6 +2447,16 @@ public class IcyVpnService extends VpnService {
                 if (cm != null) cm.unregisterNetworkCallback(netCallback);
             } catch (Exception ignored) {}
             netCallback = null;
+        }
+        if (underlyingCallback != null) {
+            try {
+                android.net.ConnectivityManager cm =
+                        getSystemService(android.net
+                                .ConnectivityManager.class);
+                if (cm != null) cm.unregisterNetworkCallback(
+                        underlyingCallback);
+            } catch (Exception ignored) {}
+            underlyingCallback = null;
         }
         refreshSurfaces();
         super.onDestroy();

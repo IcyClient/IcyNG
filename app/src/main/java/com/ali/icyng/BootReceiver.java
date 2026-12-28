@@ -20,12 +20,33 @@ public class BootReceiver extends BroadcastReceiver {
         try { SubscriptionFetcher.scheduleAll(ctx); } catch (Throwable ignored) {}
         try { FreeConfigFetcher.schedule(ctx); } catch (Throwable ignored) {}
         Store store = new Store(ctx);
-        if (!store.getBool("connectAfterBoot", false)) return;
+        // Was-connected after update (v2.56): the update killed
+        // a live VPN; reconnect that profile even when
+        // connectAfterBoot is off. Boot itself still requires
+        // the user's connectAfterBoot setting. The flag is
+        // consumed here; the service re-sets it on connect, and
+        // an explicit stop clears it, so this cannot resurrect
+        // a VPN the user turned off.
+        boolean replaced = Intent.ACTION_MY_PACKAGE_REPLACED
+                .equals(intent.getAction());
+        boolean wasConnected = replaced
+                && store.getBool("wasConnected", false);
+        String wasProfileId = wasConnected
+                ? store.getStr("wasConnectedProfileId", "") : "";
+        if (wasConnected) {
+            store.setBoolCommit("wasConnected", false);
+            store.setStrCommit("wasConnectedProfileId", "");
+        }
+        if (!wasConnected
+                && !store.getBool("connectAfterBoot", false)) return;
         // Consent already granted: start the VPN service directly
         // (opening the activity from boot is blocked/unreliable).
         if (android.net.VpnService.prepare(ctx) == null) {
             Intent svc = new Intent(ctx, IcyVpnService.class)
                     .setAction(IcyVpnService.ACTION_START);
+            if (wasConnected && !wasProfileId.isEmpty()) {
+                svc.putExtra("profileId", wasProfileId);
+            }
             try {
                 if (android.os.Build.VERSION.SDK_INT >= 26)
                     ctx.startForegroundService(svc);

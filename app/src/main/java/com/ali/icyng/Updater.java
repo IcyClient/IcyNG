@@ -25,13 +25,80 @@ import java.util.Map;
 public final class Updater {
     private Updater() {}
 
-    /** Project update repo (owner-set); upload pending owner
-     *  confirmation of name/visibility, check stays real. */
+    /** Fixed internal update repo (owner 2026-12-28): no repo
+     *  field in the UI, never user-editable. */
     public static final String DEFAULT_REPO = "fittxni/IcyNG";
 
-    public static String latestUrl(String repo) {
-        return "https://api.github.com/repos/" + repo.trim()
+    /** Web (not API) latest-release URL: the unauthenticated
+     *  api.github.com endpoint rate-limits with HTTP 403
+     *  (owner screenshot); github.com redirects to the tag. */
+    public static String latestUrl() {
+        return "https://github.com/" + DEFAULT_REPO
                 + "/releases/latest";
+    }
+
+    public static String atomUrl() {
+        return "https://github.com/" + DEFAULT_REPO
+                + "/releases.atom";
+    }
+
+    public static String expandedAssetsUrl(String tag) {
+        return "https://github.com/" + DEFAULT_REPO
+                + "/releases/expanded_assets/" + tag;
+    }
+
+    /** Tag from a /releases/latest redirect Location, or "". */
+    public static String tagFromLocation(String location) {
+        if (location == null) return "";
+        String marker = "/releases/tag/";
+        int i = location.indexOf(marker);
+        if (i < 0) return "";
+        String tag = location.substring(i + marker.length());
+        int cut = tag.length();
+        for (char c : new char[]{'/', '?', '#'}) {
+            int j = tag.indexOf(c);
+            if (j >= 0 && j < cut) cut = j;
+        }
+        tag = tag.substring(0, cut).trim();
+        try {
+            tag = java.net.URLDecoder.decode(tag, "UTF-8");
+        } catch (Exception ignored) {}
+        return tag.matches("[A-Za-z0-9._+-]+") ? tag : "";
+    }
+
+    /** Newest tag from releases.atom (includes pre-releases). */
+    public static String tagFromAtom(String xml) {
+        if (xml == null) return "";
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("/releases/tag/([A-Za-z0-9._+-]+)")
+                .matcher(xml);
+        return m.find() ? m.group(1) : "";
+    }
+
+    /** Assets from the expanded_assets HTML fragment. */
+    public static List<Asset> parseExpandedAssets(String html,
+            String tag) {
+        List<Asset> out = new ArrayList<>();
+        if (html == null) return out;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("href=\"(/" + DEFAULT_REPO
+                        + "/releases/download/[^\"]+)\"")
+                .matcher(html);
+        java.util.LinkedHashSet<String> seen =
+                new java.util.LinkedHashSet<>();
+        while (m.find()) {
+            String path = m.group(1);
+            if (!seen.add(path)) continue;
+            Asset a = new Asset();
+            a.url = "https://github.com" + path;
+            String name = path.substring(path.lastIndexOf('/') + 1);
+            try {
+                name = java.net.URLDecoder.decode(name, "UTF-8");
+            } catch (Exception ignored) {}
+            a.name = name;
+            out.add(a);
+        }
+        return out;
     }
 
     public static class Release {
@@ -294,17 +361,49 @@ public final class Updater {
         }
     }
 
-    /** Fetch latest release; throws with a readable message on failure. */
-    public static Release fetchLatest(String repo, int timeoutMs) throws Exception {
-        if (!isValidRepo(repo)) throw new IllegalArgumentException("update repo not set");
+    /** Fetch latest release from the fixed repo via github.com
+     *  web endpoints (no api.github.com, so no 403 rate limit).
+     *  Pre-release mode reads releases.atom (newest overall);
+     *  stable mode follows the /releases/latest redirect tag.
+     *  Throws with a readable message on failure; a repo with
+     *  no release yet is an honest error, never fake latest. */
+    public static Release fetchLatest(boolean includePrerelease,
+            int timeoutMs) throws Exception {
         java.util.Map<String,String> headers =
                 new java.util.LinkedHashMap<>();
-        headers.put("Accept", "application/vnd.github+json");
         headers.put("User-Agent", "IcyNG-Updater");
-        Health.SocksHttpResponse r = fetchMaybeSocks(latestUrl(repo),
-                headers, timeoutMs, 2 * 1024 * 1024);
-        if (r.status != 200) throw new Exception("GitHub HTTP " + r.status);
-        return parseRelease(new String(r.body, "UTF-8"));
+        String tag;
+        if (includePrerelease) {
+            Health.SocksHttpResponse r = fetchMaybeSocks(atomUrl(),
+                    headers, timeoutMs, 2 * 1024 * 1024);
+            if (r.status != 200) throw new Exception(
+                    "GitHub HTTP " + r.status);
+            tag = tagFromAtom(new String(r.body, "UTF-8"));
+        } else {
+            Health.SocksHttpResponse r = fetchMaybeSocks(latestUrl(),
+                    headers, timeoutMs, 64 * 1024);
+            if (r.status >= 300 && r.status < 400) {
+                tag = tagFromLocation(r.header("location"));
+            } else if (r.status == 404) {
+                throw new Exception("no release published yet");
+            } else {
+                throw new Exception("GitHub HTTP " + r.status);
+            }
+        }
+        if (tag.isEmpty()) throw new Exception(
+                "no release published yet");
+        Release rel = new Release();
+        rel.tag = tag;
+        rel.name = tag;
+        rel.prerelease = tag.contains("-");
+        Health.SocksHttpResponse assets = fetchMaybeSocks(
+                expandedAssetsUrl(tag), headers, timeoutMs,
+                2 * 1024 * 1024);
+        if (assets.status == 200) {
+            rel.assets.addAll(parseExpandedAssets(
+                    new String(assets.body, "UTF-8"), tag));
+        }
+        return rel;
     }
 
     /** Only https on GitHub hosts; redirects followed manually to

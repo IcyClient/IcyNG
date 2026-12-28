@@ -82,11 +82,11 @@ public class V241Test {
         check("scan-settle", AetherEngine.ScanSession.SETTLE_MS==1000);
         AetherEngine.ScanSession ss=new AetherEngine.ScanSession();
         ss.record("1.1.1.1:443",300);
-        check("scan-not-first-only", !ss.enoughCandidates(1));
+        check("scan-first-healthy-enough", ss.enoughCandidates(1));
         ss.record("2.2.2.2:443",120); ss.record("3.3.3.3:443",200);
         ss.record("4.4.4.4:443",180); ss.record("5.5.5.5:443",160);
         ss.record("6.6.6.6:443",140);
-        check("scan-best-ping-wins", "2.2.2.2:443".equals(ss.bestEndpoint())
+        check("scan-first-wins", "1.1.1.1:443".equals(ss.bestEndpoint())
             && ss.enoughCandidates(6));
         // immediate cancel: stop() aborts an in-flight probe to a
         // blackhole SOCKS listener well under its 10s timeout

@@ -489,6 +489,23 @@ public final class Health {
         return length == expectedSize;
     }
 
+    /** Interim 1xx (100 Continue, 103 Early Hints, ...): headers
+     *  follow, then the REAL final response. Treating it as final
+     *  made the next status line/headers the "body" (v2.56).
+     *  101 Switching Protocols is final, not interim. */
+    public static boolean isInterimStatus(int status) {
+        return status >= 100 && status < 200 && status != 101;
+    }
+    static int parseStatusLine(String statusLine) {
+        if (statusLine == null) return -1;
+        String[] parts = statusLine.split(" ");
+        if (parts.length >= 2) {
+            try { return Integer.parseInt(parts[1]); }
+            catch (NumberFormatException ignored) {}
+        }
+        return -1;
+    }
+
     /** Loopback proxy credentials are usable only as a pair. */
     public static boolean loopbackCredsUsable(String user, String pass) {
         return user != null && !user.isEmpty()
@@ -747,27 +764,32 @@ public final class Health {
             out.flush();
             java.io.BufferedInputStream in =
                     new java.io.BufferedInputStream(tls.getInputStream());
-            String statusLine = readLine(in);
             int status = -1;
-            String[] parts = statusLine.split(" ");
-            if (parts.length >= 2) {
-                try { status = Integer.parseInt(parts[1]); }
-                catch (NumberFormatException ignored) {}
-            }
             long contentLength = -1;
             boolean chunked = false;
-            String line;
-            while (!(line = readLine(in)).isEmpty()) {
-                String low = line.toLowerCase(java.util.Locale.ROOT);
-                if (low.startsWith("content-length:")) {
-                    try {
-                        contentLength = Long.parseLong(
-                                low.substring(15).trim());
-                    } catch (NumberFormatException ignored) {}
-                } else if (low.startsWith("transfer-encoding:")
-                        && low.contains("chunked")) {
-                    chunked = true;
+            // Skip interim 1xx responses (v2.56): each carries
+            // headers only; the final response follows.
+            for (int interim = 0; ; interim++) {
+                status = parseStatusLine(readLine(in));
+                contentLength = -1;
+                chunked = false;
+                String line;
+                while (!(line = readLine(in)).isEmpty()) {
+                    String low = line.toLowerCase(
+                            java.util.Locale.ROOT);
+                    if (low.startsWith("content-length:")) {
+                        try {
+                            contentLength = Long.parseLong(
+                                    low.substring(15).trim());
+                        } catch (NumberFormatException ignored) {}
+                    } else if (low.startsWith("transfer-encoding:")
+                            && low.contains("chunked")) {
+                        chunked = true;
+                    }
                 }
+                if (!isInterimStatus(status)) break;
+                if (interim >= 5) throw new java.io.IOException(
+                        "too many interim responses");
             }
             java.io.ByteArrayOutputStream body =
                     new java.io.ByteArrayOutputStream();
@@ -1064,21 +1086,23 @@ public final class Health {
             out.flush();
             java.io.BufferedInputStream in =
                     new java.io.BufferedInputStream(rawIn);
-            String statusLine = readLine(in);
             int status = -1;
-            String[] parts = statusLine.split(" ");
-            if (parts.length >= 2) {
-                try { status = Integer.parseInt(parts[1]); }
-                catch (NumberFormatException ignored) {}
-            }
-            if (status < 0) {
-                throw new java.io.IOException(
-                        "bad HTTP status line");
-            }
             java.util.Map<String,String> respHeaders =
                     new java.util.LinkedHashMap<>();
             long contentLength = -1;
             boolean chunked = false;
+            // Skip interim 1xx responses (v2.56): headers only,
+            // final response follows; interim headers (e.g. 103
+            // Link) must not pollute the final header map.
+            for (int interim = 0; ; interim++) {
+            status = parseStatusLine(readLine(in));
+            if (status < 0) {
+                throw new java.io.IOException(
+                        "bad HTTP status line");
+            }
+            respHeaders.clear();
+            contentLength = -1;
+            chunked = false;
             String line;
             int headerLines = 0;
             while (!(line = readLine(in)).isEmpty()) {
@@ -1104,6 +1128,10 @@ public final class Health {
                         chunked = true;
                     }
                 }
+            }
+            if (!isInterimStatus(status)) break;
+            if (interim >= 5) throw new java.io.IOException(
+                    "too many interim responses");
             }
             if (sink != null && status != 204 && status != 304) {
                 byte[] buf = new byte[32768];
@@ -1168,7 +1196,10 @@ public final class Health {
         while ((b = in.read()) >= 0) {
             if (b == '\n') break;
             if (b != '\r') sb.append((char) b);
-            if (sb.length() > 8192) break;
+            // Overlong line: truncating silently left the rest
+            // in the stream and corrupted the next parse (v2.56).
+            if (sb.length() > 8192) throw new java.io.IOException(
+                    "HTTP line too long");
         }
         return sb.toString();
     }

@@ -179,11 +179,12 @@
     <string name="kill_switch">TUN blocking mode</string>
     <string name="log_network_changed">Network changed and tunnel probe failed; reconnecting…</string>
 
-    <string name="update_repo_hint">GitHub repo (owner/name) — empty disables update check</string>
-    <string name="update_check">Check for updates</string>
+    <string name="update_check">Check for update</string>
+    <string name="update_prerelease">Check pre-release</string>
+    <string name="update_current">Current version: %1$s</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_disabled">Update check is off: set a GitHub repo first.</string>
-    <string name="update_up_to_date">You are on the latest version (%1$s).</string>
+    <string name="update_up_to_date">Already latest version (%1$s)</string>
     <string name="update_available">Update available: %1$s</string>
     <string name="update_download">Open download page</string>
     <string name="update_verify_failed">Update verification failed (hash or signer). Not installing.</string>
@@ -427,6 +428,7 @@
     <string name="ae_psiphon_cleared">Psiphon data cleared</string>
     <string name="ae_endpoint_found">Endpoint found: %1$s</string>
     <string name="ae_endpoint_none">No healthy endpoint found</string>
+    <string name="ae_no_endpoint_manual">No endpoint saved yet. Open the Aether editor and run the endpoint scan manually; the found endpoint is kept and reused.</string>
     <string name="ae_private_key">Private key</string>
     <string name="ae_public_key">Public key</string>
     <string name="ae_keys_desc">This profile WARP keys; refresh them with the button above.</string>
@@ -713,6 +715,7 @@
     <string name="set_obs_type">Observatory type</string>
     <string name="set_obs_interval">Observatory interval (seconds)</string>
     <string name="set_boot">Connect after boot</string>
+    <string name="set_exit_ip_auto">Check exit IP automatically</string>
     <string name="set_system_vpn">System VPN settings</string>
     <string name="set_real_delay_url">Real delay test URL</string>
     <string name="set_concurrent">Concurrent tests</string>

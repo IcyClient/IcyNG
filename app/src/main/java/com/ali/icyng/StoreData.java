@@ -106,7 +106,8 @@ public final class StoreData {
             "balancerStrategy", "autoReconnect", "maxRetries",
             "healthIntervalSec", "concurrentTests", "fragmentEnabled",
             "fragmentPackets", "fragmentLengths", "fragmentDelays",
-            "updateIntervalHours", "speedFixV220"));
+            "updateIntervalHours", "speedFixV220", "exitIpAuto",
+            "updatePrerelease"));
 
     /** Empty-backup guard shared by paste/file import and apply
      *  (audit v2.53): the file path previously skipped it. */

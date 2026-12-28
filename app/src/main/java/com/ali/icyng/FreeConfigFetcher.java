@@ -183,10 +183,10 @@ public final class FreeConfigFetcher {
         @Override
         public void onReceive(Context ctx, Intent intent) {
             try { schedule(ctx); } catch (Throwable ignored) {}
-            final PendingResult pending = goAsync();
-            new Thread(() -> {
-                try { refreshIfDue(ctx); } finally { pending.finish(); }
-            }).start();
+            // JobService, not goAsync: a slow fetch outlives the
+            // ~10s goAsync window and was killed mid-refresh
+            // (v2.56).
+            FetchJobService.schedule(ctx, FetchJobService.KIND_FREE);
         }
     }
 }

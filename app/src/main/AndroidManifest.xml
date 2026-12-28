@@ -148,6 +148,9 @@
             <meta-data android:name="android.service.quicksettings.ACTIVE_TILE"
                 android:value="true" />
         </service>
+        <service android:name=".FetchJobService"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name="com.ali.icyng.SubscriptionFetcher$SubAlarmReceiver"
             android:exported="false" />
         <receiver android:name="com.ali.icyng.FreeConfigFetcher$FreeAlarmReceiver"

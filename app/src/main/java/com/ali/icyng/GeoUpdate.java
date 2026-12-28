@@ -84,15 +84,20 @@ public final class GeoUpdate {
                 staged.add(name);
                 shas.put(name, sha);
             }
-            int done = 0;
+            // Transactional set install (v2.56): sequential
+            // install left a half-updated set when a later file
+            // failed mid-install.
+            java.util.List<File> dls = new java.util.ArrayList<>();
+            java.util.List<String> shaList =
+                    new java.util.ArrayList<>();
             for (String name : staged) {
-                File dl = new File(dir, name + ".download");
-                if (!installGeo(dir, name, dl, shas.get(name))) {
-                    throw new Exception("geo install failed: " + name);
-                }
-                done++;
+                dls.add(new File(dir, name + ".download"));
+                shaList.add(shas.get(name));
             }
-            return done;
+            if (!installGeoSet(dir, staged, dls, shaList)) {
+                throw new Exception("geo install failed");
+            }
+            return staged.size();
         } finally {
             for (String name : names) {
                 new File(dir, name + ".download").delete();
@@ -113,18 +118,36 @@ public final class GeoUpdate {
         if (!Updater.verifySha256(downloaded, expectedSha256)) return false;
         File target = new File(dir, name);
         File backup = new File(dir, backupName(name));
-        if (target.exists() && !backup.exists()) {
-            copy(target, backup);
+        if (target.isFile() && !backup.exists()) {
+            // Atomic backup (v2.56): a partial copy left a
+            // corrupt .bundled.bak that rollback then installed.
+            File bakTmp = new File(dir, backupName(name) + ".tmp");
+            copy(target, bakTmp);
+            if (!bakTmp.renameTo(backup)) {
+                bakTmp.delete();
+                throw new Exception("geo backup failed: " + name);
+            }
         }
         File tmp = new File(dir, name + ".tmp");
         copy(downloaded, tmp);
+        // No copy-over fallback (v2.56): truncating the target
+        // in place left a corrupt file on crash; same-dir
+        // rename is atomic and must succeed or fail honestly.
         if (!tmp.renameTo(target)) {
-            copy(tmp, target);
             tmp.delete();
+            throw new Exception("geo rename failed: " + name);
         }
-        try (FileOutputStream out = new FileOutputStream(new File(dir, markerName(name)))) {
+        syncDir(dir);
+        File markerTmp = new File(dir, markerName(name) + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(markerTmp)) {
             out.write(expectedSha256.getBytes("UTF-8"));
+            out.getFD().sync();
         }
+        if (!markerTmp.renameTo(new File(dir, markerName(name)))) {
+            markerTmp.delete();
+            throw new Exception("geo marker failed: " + name);
+        }
+        syncDir(dir);
         return true;
     }
 
@@ -136,9 +159,11 @@ public final class GeoUpdate {
         File tmp = new File(dir, name + ".tmp");
         copy(backup, tmp);
         if (!tmp.renameTo(target)) {
-            copy(tmp, target);
             tmp.delete();
+            throw new Exception("geo rollback rename failed: "
+                    + name);
         }
+        syncDir(dir);
         new File(dir, markerName(name)).delete();
         return true;
     }
@@ -152,26 +177,87 @@ public final class GeoUpdate {
     public static boolean installGeoPair(File dir, File geoipDl, String geoipSha,
                                          File geositeDl, String geositeSha)
             throws Exception {
-        if (!Updater.verifySha256(geoipDl, geoipSha)
-                || !Updater.verifySha256(geositeDl, geositeSha)) return false;
-        File snapshot = new File(dir, "geoip.dat.pairbak");
-        File geoipTarget = new File(dir, "geoip.dat");
-        boolean hadGeoip = geoipTarget.exists();
-        if (hadGeoip) copy(geoipTarget, snapshot);
-        String oldMarker = readMarker(dir, "geoip.dat");
+        // Both files snapshotted (v2.56): the old pair code only
+        // snapshotted geoip, so a geosite marker-write failure
+        // left geosite new + geoip old.
+        return installGeoSet(dir,
+                java.util.Arrays.asList("geoip.dat", "geosite.dat"),
+                java.util.Arrays.asList(geoipDl, geositeDl),
+                java.util.Arrays.asList(geoipSha, geositeSha));
+    }
+
+    /**
+     * Install a whole geo set transactionally (v2.56): every hash
+     * is verified before anything changes; every target+marker is
+     * snapshotted; if any install fails, ALL files are restored
+     * to their pre-update state. Returns false (nothing changed)
+     * on hash mismatch; throws after restoring on install error.
+     */
+    public static boolean installGeoSet(File dir,
+            java.util.List<String> names,
+            java.util.List<File> downloads,
+            java.util.List<String> shas) throws Exception {
+        if (names == null || downloads == null || shas == null
+                || names.size() != downloads.size()
+                || names.size() != shas.size()
+                || names.isEmpty()) return false;
+        for (int i = 0; i < names.size(); i++) {
+            if (!Updater.verifySha256(downloads.get(i),
+                    shas.get(i))) return false;
+        }
+        java.util.List<File> snapshots =
+                new java.util.ArrayList<>();
+        java.util.List<Boolean> had =
+                new java.util.ArrayList<>();
+        java.util.List<String> markers =
+                new java.util.ArrayList<>();
         try {
-            if (!installGeo(dir, "geoip.dat", geoipDl, geoipSha)) return false;
-            if (!installGeo(dir, "geosite.dat", geositeDl, geositeSha)) {
-                restorePairFile(dir, "geoip.dat", snapshot, hadGeoip, oldMarker);
-                return false;
+            for (String name : names) {
+                File target = new File(dir, name);
+                File snapshot = new File(dir, name + ".setbak");
+                boolean exists = target.isFile();
+                if (exists) copy(target, snapshot);
+                snapshots.add(snapshot);
+                had.add(exists);
+                markers.add(readMarker(dir, name));
+            }
+            for (int i = 0; i < names.size(); i++) {
+                if (!installGeo(dir, names.get(i),
+                        downloads.get(i), shas.get(i))) {
+                    restoreGeoSet(dir, names, snapshots, had,
+                            markers);
+                    return false;
+                }
             }
             return true;
         } catch (Exception e) {
-            restorePairFile(dir, "geoip.dat", snapshot, hadGeoip, oldMarker);
+            try {
+                restoreGeoSet(dir, names, snapshots, had, markers);
+            } catch (Exception restoreFailed) {
+                e.addSuppressed(restoreFailed);
+            }
             throw e;
         } finally {
-            snapshot.delete();
+            for (File snapshot : snapshots) snapshot.delete();
         }
+    }
+
+    private static void restoreGeoSet(File dir,
+            java.util.List<String> names,
+            java.util.List<File> snapshots,
+            java.util.List<Boolean> had,
+            java.util.List<String> markers) throws Exception {
+        Exception first = null;
+        for (int i = 0; i < names.size(); i++) {
+            try {
+                restorePairFile(dir, names.get(i),
+                        snapshots.get(i), had.get(i),
+                        markers.get(i));
+            } catch (Exception e) {
+                if (first == null) first = e;
+            }
+        }
+        if (first != null) throw first;
     }
 
     private static String readMarker(File dir, String name) {
@@ -193,7 +279,12 @@ public final class GeoUpdate {
         if (hadTarget && snapshot.exists()) {
             File tmp = new File(dir, name + ".tmp");
             copy(snapshot, tmp);
-            if (!tmp.renameTo(target)) { copy(tmp, target); tmp.delete(); }
+            if (!tmp.renameTo(target)) {
+                tmp.delete();
+                throw new Exception("geo restore rename failed: "
+                        + name);
+            }
+            syncDir(dir);
         } else if (!hadTarget) {
             target.delete();
         }
@@ -260,7 +351,17 @@ public final class GeoUpdate {
     }
 
     public static boolean isGeoUpdated(File dir, String name) {
-        return new File(dir, markerName(name)).exists();
+        // Marker must match the file hash (v2.56): existence
+        // alone trusted a half-installed/corrupt update.
+        String marker = readMarker(dir, name);
+        if (marker == null || marker.trim().isEmpty()) return false;
+        File target = new File(dir, name);
+        if (!target.isFile()) return false;
+        try {
+            return Updater.verifySha256(target, marker.trim());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     static void copy(File from, File to) throws Exception {
@@ -269,6 +370,36 @@ public final class GeoUpdate {
             byte[] buf = new byte[65536];
             int n;
             while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+            out.getFD().sync();
+        }
+    }
+
+    /** Best-effort directory fsync so renames survive a crash. */
+    static void syncDir(File dir) {
+        try {
+            java.io.FileInputStream fis =
+                    new java.io.FileInputStream(dir);
+            try { fis.getFD().sync(); } finally { fis.close(); }
+        } catch (Exception ignored) {}
+    }
+
+    /** Crash recovery (v2.56): a leftover .setbak means an
+     *  install died mid-set; restore the complete old set.
+     *  Called before geo assets are used. */
+    public static void recoverGeoSet(File dir) {
+        for (String name : GEO_FILES) {
+            File snapshot = new File(dir, name + ".setbak");
+            if (!snapshot.isFile()) continue;
+            try {
+                File tmp = new File(dir, name + ".tmp");
+                copy(snapshot, tmp);
+                if (tmp.renameTo(new File(dir, name))) {
+                    snapshot.delete();
+                    syncDir(dir);
+                } else {
+                    tmp.delete();
+                }
+            } catch (Exception ignored) {}
         }
     }
 

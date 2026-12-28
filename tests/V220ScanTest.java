@@ -37,21 +37,22 @@ public class V220ScanTest {
         check("scan-record-b-lucky", s.record("2.2.2.2:443", 40));
         check("scan-record-b-real", s.record("2.2.2.2:443", 900));
         check("scan-record-b-real2", s.record("2.2.2.2:443", 950));
-        // A median 310 beats B median 900 despite B's 40ms sample.
-        check("scan-lowest-median-wins",
+        // First healthy wins (owner v2.56), no lowest-ping hunt.
+        check("scan-first-healthy-wins",
                 "1.1.1.1:443".equals(s.bestEndpoint())
-                        && s.bestPingMs() == 310);
+                        && s.bestPingMs() == 310
+                        && s.enoughCandidates(1));
         check("scan-record-c-lower", s.record("3.3.3.3:8443", 180)
                 && s.record("3.3.3.3:8443", 190));
-        check("scan-lower-endpoint-wins",
-                "3.3.3.3:8443".equals(s.bestEndpoint())
-                        && s.bestPingMs() == 190);
+        check("scan-lower-later-ignored",
+                "1.1.1.1:443".equals(s.bestEndpoint())
+                        && s.bestPingMs() == 310);
 
         // Cancel is real: nothing more is recorded afterwards.
         s.cancel();
         check("scan-cancelled", s.isCancelled()
                 && !s.record("4.4.4.4:443", 10)
-                && "3.3.3.3:8443".equals(s.bestEndpoint()));
+                && "1.1.1.1:443".equals(s.bestEndpoint()));
 
         // Round budget by scan mode, grows per round, capped.
         check("scan-round-timeout-turbo",

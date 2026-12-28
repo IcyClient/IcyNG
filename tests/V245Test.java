@@ -14,16 +14,16 @@ public class V245Test {
         AetherEngine.ScanSession s=new AetherEngine.ScanSession();
         s.nextRound();
         check("scan-record", s.record("1.2.3.4:443", 180));
-        check("scan-not-first-only", !s.enoughCandidates(1)
-            && !s.enoughCandidates(3));
+        check("scan-first-healthy-enough", s.enoughCandidates(1)
+            && s.enoughCandidates(3));
         check("scan-converges", s.enoughCandidates(4));
         check("scan-best-kept", "1.2.3.4:443".equals(s.bestEndpoint())
             && s.bestPingMs()==180);
-        // Better candidate in later round wins.
+        // First healthy wins; later lower ping ignored (v2.56).
         AetherEngine.ScanSession s2=new AetherEngine.ScanSession();
         s2.nextRound(); s2.record("1.1.1.1:443",300);
         s2.nextRound(); s2.record("2.2.2.2:443",120);
-        check("scan-best-ping-wins", "2.2.2.2:443".equals(s2.bestEndpoint()));
+        check("scan-first-wins", "1.1.1.1:443".equals(s2.bestEndpoint()));
         // Sample cap per endpoint.
         AetherEngine.ScanSession s3=new AetherEngine.ScanSession();
         s3.nextRound();

@@ -274,7 +274,18 @@ public final class SubscriptionFetcher {
         throw last != null ? last : new Exception("fetch failed");
     }
 
-    private static RawResponse readHttpResponse(InputStream in,
+    static RawResponse readHttpResponse(InputStream in,
+            long deadlineMs) throws Exception {
+        // Skip interim 1xx (v2.56): headers only, final follows.
+        for (int interim = 0; ; interim++) {
+            RawResponse resp = readHttpResponseOnce(in, deadlineMs);
+            if (!Health.isInterimStatus(resp.code)) return resp;
+            if (interim >= 5) throw new Exception(
+                    "too many interim responses");
+        }
+    }
+
+    private static RawResponse readHttpResponseOnce(InputStream in,
             long deadlineMs) throws Exception {
         // Header block, capped.
         ByteArrayOutputStream head = new ByteArrayOutputStream();
@@ -512,10 +523,8 @@ public final class SubscriptionFetcher {
             // Re-arm first: if the process is killed during the long
             // fetch, the next alarm still exists (audit v2.27).
             try { scheduleAll(ctx); } catch (Throwable ignored) {}
-            final PendingResult pending = goAsync();
-            new Thread(() -> {
-                try { refreshDue(ctx); } finally { pending.finish(); }
-            }).start();
+            // JobService, not goAsync (v2.56): see FetchJobService.
+            FetchJobService.schedule(ctx, FetchJobService.KIND_SUB);
         }
     }
 

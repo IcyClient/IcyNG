@@ -33,7 +33,15 @@ javac -encoding UTF-8 -source 17 -target 17 -cp "$JAR:$OUT/aar/classes.jar:$PROJ
   $(find "$PROJ/app/src/main/java" "$OUT/gen" -name '*.java')
 # dex app classes + libv2ray classes
 (cd "$OUT/classes" && zip -q -r "$OUT/app-classes.jar" .)
-"$BT/d8" --lib "$JAR" --min-api 24 --output "$OUT/dex" "$OUT/app-classes.jar" "$OUT/aar/classes.jar" "$PROJ/app/libs/zxing-core.jar"
+# Minify/obfuscate with R8 (v2.56; R8 ships inside d8.jar).
+# Keep rules protect the JNI surface (go/libv2ray) and manifest
+# components; everything else shrinks. Mapping is kept beside
+# the build output for crash deobfuscation, never shipped.
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release \
+  --lib "$JAR" --min-api 24 --output "$OUT/dex" \
+  --pg-conf "$PROJ/app/proguard-rules.pro" \
+  --pg-map-output "$OUT/mapping.txt" \
+  "$OUT/app-classes.jar" "$OUT/aar/classes.jar" "$PROJ/app/libs/zxing-core.jar"
 cd "$OUT/dex" && zip -9 -q "$OUT/unsigned.apk" classes.dex
 # Native executables ship as lib*.so and are extracted on install
 # (useLegacyPackaging); deflate-9 keeps the download smaller without

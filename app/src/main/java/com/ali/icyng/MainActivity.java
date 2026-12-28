@@ -317,7 +317,7 @@ public class MainActivity extends Activity {
                         System.currentTimeMillis(),
                         store.getLong("updateIntervalHours", 24))) {
                     handler.post(() -> { try {
-                        checkUpdate(store.getStr("updateRepo", Updater.DEFAULT_REPO), true);
+                        checkUpdate(true);
                     } catch (Throwable ignored2) {} });
                 }
             } catch (Throwable ignored) {}
@@ -1521,7 +1521,11 @@ public class MainActivity extends Activity {
         exitRow.setLayoutParams(erlp);
         exitRow.addView(tv(getString(R.string.stat_exit), 12, P.muted, true));
         exitView = tv("—", 15, P.text, true);
-        exitView.setSingleLine(true);
+        // Complete exit info (owner v2.56): full IP plus city
+        // and country, variable size, wrapping to a second line
+        // instead of shrinking/clipping.
+        exitView.setSingleLine(false);
+        exitView.setMaxLines(2);
         // Full IP always visible (owner): shrink, never ellipsize.
         if (android.os.Build.VERSION.SDK_INT >= 26)
             exitView.setAutoSizeTextTypeUniformWithConfiguration(
@@ -1533,6 +1537,9 @@ public class MainActivity extends Activity {
         exitView.setGravity(Gravity.END);
         exitRow.addView(exitView, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        // Manual exit-IP check on tap (v2.56: checkExitIp had
+        // no caller; explicit tap works even with auto off).
+        exitRow.setOnClickListener(v -> checkExitIp());
         stats.addView(exitRow);
         content.addView(stats);
         refreshHome();
@@ -4689,7 +4696,7 @@ public class MainActivity extends Activity {
                 // (data-plane log) AND real HTTPS traffic through
                 // the engine SOCKS succeeded while that same
                 // endpoint was active; its measured ping is recorded
-                // and the lowest-ping endpoint wins. A TCP-only
+                // and the first healthy endpoint wins (owner v2.56). A TCP-only
                 // probe of random anycast IPs gave endpoints that
                 // never connect, so it is never used here.
                 String lastStartError = "";
@@ -4773,16 +4780,11 @@ public class MainActivity extends Activity {
                                     && epBefore.equals(ep.get())
                                     && session.record(epBefore, ms)) {
                                 roundSamples++;
-                                if (settleDeadline == 0) {
-                                    settleDeadline = System
-                                            .currentTimeMillis()
-                                            + AetherEngine.ScanSession
-                                                    .SETTLE_MS;
-                                }
-                                if (roundSamples >= AetherEngine
-                                        .ScanSession.MAX_SAMPLES_PER_ROUND) {
-                                    break;
-                                }
+                                // First healthy endpoint wins
+                                // (owner v2.56): stop the scan
+                                // now, no settle sampling and no
+                                // lowest-ping hunt.
+                                break;
                             }
                             // Settle only on THIS round's samples:
                             // hasResult() from an earlier round with
@@ -4824,11 +4826,9 @@ public class MainActivity extends Activity {
                             sameDeadRounds = 0;
                             lastDeadLog = "";
                         }
-                        // First connectable endpoint is not enough:
-                        // keep scanning fresh rounds for a lower
-                        // real ping; best-so-far wins on cancel too
-                        // only via explicit finish, cancel writes
-                        // nothing.
+                        // First healthy endpoint already broke
+                        // out above; reaching here means none yet
+                        // (or cancel, which writes nothing).
                         // No endpoint this round: pause (cancellable),
                         // then a fresh round. Never give up on our
                         // own; only success or the user's cancel ends
@@ -6404,6 +6404,7 @@ public class MainActivity extends Activity {
     LinearLayout pattAdvancedCard() {
         LinearLayout c = card();
         c.addView(toggle(getString(R.string.set_boot), "connectAfterBoot", false));
+        c.addView(toggle(getString(R.string.set_exit_ip_auto), "exitIpAuto", true));
         Button sysVpn = btn(getString(R.string.set_system_vpn),
                 P.surface2, P.primaryLight);
         sysVpn.setOnClickListener(v -> {
@@ -6573,11 +6574,7 @@ public class MainActivity extends Activity {
             // re-checks and opens the asset dialog for that release.
             Button dl = compactBtn(btn(getString(
                     R.string.update_download), P.teal, Color.WHITE), 13);
-            dl.setOnClickListener(v -> {
-                String repo = store.getStr("updateRepo", "");
-                checkUpdate(repo.isEmpty()
-                        ? Updater.DEFAULT_REPO : repo);
-            });
+            dl.setOnClickListener(v -> checkUpdate(false));
             c.addView(dl);
             content.addView(c);
         }
@@ -6618,27 +6615,21 @@ public class MainActivity extends Activity {
                 14, P.muted, false);
         about.addView(aboutBody);
         // No native core load just to show About (QA v2.17); "—".
-        // Simple update check only (no channels/manifest/banner): the
-        // user sets a GitHub repo and taps check; a newer release opens
-        // in the browser after confirmation. Empty repo = disabled.
-        EditText repo = styledInput(new EditText(this));
-        repo.setHint(R.string.update_repo_hint);
-        String savedRepo = store.getStr("updateRepo", "");
-        repo.setText(savedRepo.isEmpty() ? Updater.DEFAULT_REPO : savedRepo);
-        repo.setTextColor(P.text);
-        repo.setHintTextColor(P.muted);
-        repo.setTextDirection(View.TEXT_DIRECTION_LTR);
-        repo.setBackground(rounded(P.surface2, P.border, 14));
-        repo.setPadding(dp(14), dp(12), dp(14), dp(12));
-        repo.setMinHeight(dp(44));
-        about.addView(repo);
+        // PattNG-style update (owner 2026-12-28): fixed internal
+        // repo, no repo field; current version, Check pre-release
+        // toggle, Check for update button, Already latest state.
+        about.addView(tv(getString(R.string.update_current,
+                currentVersion()), 14, P.text, true));
+        about.addView(toggle(getString(R.string.update_prerelease),
+                "updatePrerelease", false));
+        if (validPendingUpdateTag().isEmpty()
+                && store.getLong("lastUpdateCheckMs", 0) > 0
+                && store.getBool("lastUpdateLatest", false)) {
+            about.addView(tv(getString(R.string.update_up_to_date,
+                    currentVersion()), 14, P.teal, false));
+        }
         Button check = compactBtn(btn(getString(R.string.update_check), P.surface2, P.primaryLight), 13);
-        check.setOnClickListener(v -> {
-            String r = repo.getText().toString().trim();
-            if (r.isEmpty()) r = Updater.DEFAULT_REPO;
-            store.setStr("updateRepo", r);
-            checkUpdate(r);
-        });
+        check.setOnClickListener(v -> checkUpdate(false));
         about.addView(check);
         // Scheduled check of the source project at the interval the
         // user set; everything updates from inside the app (geo,
@@ -6691,8 +6682,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Simple upstream update check: latest GitHub release only. */
-    void checkUpdate(String repo) { checkUpdate(repo, false); }
+    /** Update check against the fixed internal repo. */
+    void checkUpdate() { checkUpdate(false); }
 
     private final java.util.concurrent.atomic.AtomicBoolean
             updateCheckInFlight =
@@ -6714,13 +6705,7 @@ public class MainActivity extends Activity {
         return tag;
     }
 
-    void checkUpdate(String repo, boolean quiet) {
-        if (repo == null || repo.trim().isEmpty())
-            repo = Updater.DEFAULT_REPO;
-        if (!Updater.isValidRepo(repo)) {
-            if (!quiet) toast(getString(R.string.update_disabled));
-            return;
-        }
+    void checkUpdate(boolean quiet) {
         if (!updateCheckInFlight.compareAndSet(false, true)) {
             // Never a silent no-op (audit v2.54): promote a
             // quiet in-flight check to manual.
@@ -6732,19 +6717,23 @@ public class MainActivity extends Activity {
         }
         updateCheckQuiet = quiet;
         if (!updateCheckQuiet) toast(getString(R.string.update_checking));
-        final String repoF = repo.trim();
         new Thread(() -> {
             try {
-                Updater.Release rel = Updater.fetchLatest(repoF, 15000);
+                Updater.Release rel = Updater.fetchLatest(
+                        store.getBool("updatePrerelease", false),
+                        15000);
                 // Stamp only after a successful fetch: a failed
                 // quiet check must not suppress retry for the
                 // whole interval (audit v2.48).
                 store.setLong("lastUpdateCheckMs",
                         System.currentTimeMillis());
-                if (rel.draft || rel.prerelease
+                if (rel.draft
+                        || (rel.prerelease && !store.getBool(
+                                "updatePrerelease", false))
                         || Updater.compareVersions(rel.tag,
                                 currentVersion()) <= 0) {
                     store.setStr("pendingUpdateTag", "");
+                    store.setBool("lastUpdateLatest", true);
                     if (!updateCheckQuiet) runOnUiThread(() -> {
                         if (alive()) toast(getString(
                                 R.string.update_up_to_date,
@@ -6762,6 +6751,7 @@ public class MainActivity extends Activity {
                                 getString(R.string.update_no_apk_asset)));
                     } else {
                         store.setStr("pendingUpdateTag", rel.tag);
+                        store.setBool("lastUpdateLatest", false);
                         if (!updateCheckQuiet) showUpdateDialog(rel, asset);
                     }
                 });
@@ -7111,34 +7101,59 @@ public class MainActivity extends Activity {
                         geositeMark.isEmpty() ? "—" : geositeMark)
                 : getString(R.string.geo_status_bundled), 13, P.teal, false));
         Button geo = btn(getString(R.string.geo_update), P.surface2, P.primaryLight);
-        geo.setOnClickListener(v -> new Thread(() -> {
+        geo.setOnClickListener(v -> {
+            // Same guard as the asset card (v2.56): no geo
+            // mutation under a live session, no double-tap race
+            // on the same .download/.tmp files.
+            if (serviceBusy()) {
+                toast(getString(R.string.asset_busy_disconnect));
+                return;
+            }
+            geo.setEnabled(false);
+            new Thread(() -> {
             try {
                 boolean ok = GeoUpdate.updateGeoPair(getFilesDir(), null);
                 runOnUiThread(() -> {
+                    geo.setEnabled(true);
                     toast(ok ? getString(R.string.geo_updated)
                             : getString(R.string.update_verify_failed));
                     if (ok) buildShell();
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> toast(getString(R.string.update_error,
-                        String.valueOf(e.getMessage()))));
+                runOnUiThread(() -> {
+                    geo.setEnabled(true);
+                    toast(getString(R.string.update_error,
+                        String.valueOf(e.getMessage())));
+                });
             }
-        }).start());
+            }).start();
+        });
         c.addView(geo);
         Button rollback = btn(getString(R.string.geo_rollback), P.surface2, P.primaryLight);
-        rollback.setOnClickListener(v -> new Thread(() -> {
+        rollback.setOnClickListener(v -> {
+            if (serviceBusy()) {
+                toast(getString(R.string.asset_busy_disconnect));
+                return;
+            }
+            rollback.setEnabled(false);
+            new Thread(() -> {
             try {
                 boolean ok = GeoUpdate.rollbackGeoPair(getFilesDir());
                 runOnUiThread(() -> {
+                    rollback.setEnabled(true);
                     toast(ok ? getString(R.string.geo_rolled_back)
                             : getString(R.string.update_verify_failed));
                     if (ok) buildShell();
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> toast(getString(R.string.update_error,
-                        String.valueOf(e.getMessage()))));
+                runOnUiThread(() -> {
+                    rollback.setEnabled(true);
+                    toast(getString(R.string.update_error,
+                        String.valueOf(e.getMessage())));
+                });
             }
-        }).start());
+            }).start();
+        });
         c.addView(rollback);
         return c;
     }

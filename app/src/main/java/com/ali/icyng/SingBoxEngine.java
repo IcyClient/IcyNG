@@ -18,7 +18,9 @@ import java.util.Map;
  * sing-box second engine (SagerNet sing-box v1.14.11, GPL-3.0, official
  * android release binary bundled unmodified as libsingbox.so child
  * process; no official libbox AAR is published in the release assets).
- * Exposes SOCKS on 127.0.0.1:1820; the Xray TUN hops through it
+ * Exposes SOCKS on a fresh random loopback port per start (v2.56,
+ * like Aether; 1820 is only the legacy default for tests/config
+ * building) with session credentials; the Xray TUN hops through it
  * (XrayConfig.buildSocksHop), exactly like the Aether engine. Own package
  * is disallowed from the TUN, so engine traffic never loops.
  *
@@ -41,6 +43,22 @@ public final class SingBoxEngine {
     private volatile long generation = 0;
     /** Honoured waitPortsFree result (audit v2.52). */
     public volatile boolean lastStopPortFree = true;
+    /** Live session bind (v2.56): a FIXED loopback port let any
+     *  app squat 1820 (DoS) or find the authenticated inbound
+     *  trivially. Each start binds a fresh random high port;
+     *  only this process knows it, and the inbound still
+     *  requires the session credentials. 0 = no live session. */
+    private static volatile int sessionPort = 0;
+    private static volatile Object sessionOwner = null;
+    private int myPort = 0;
+    private volatile String myUser = "";
+    private volatile String myPass = "";
+    public static int sessionPort() { return sessionPort; }
+    /** Port this instance actually bound (legacy default when
+     *  not started, for config-building tests only). */
+    public int socksPort() {
+        return myPort > 0 ? myPort : SOCKS_PORT;
+    }
 
     public static boolean isSingBoxProtocol(String protocol) {
         return "tuic".equals(protocol) || "naive".equals(protocol)
@@ -322,11 +340,23 @@ public final class SingBoxEngine {
 
     /** With session credentials the loopback SOCKS inbound
      *  requires username/password (audit v2.44A): any other app
-     *  on the device could otherwise ride 127.0.0.1:1820
+     *  on the device could otherwise ride the loopback inbound
      *  unauthenticated. The Xray hop authenticates with the
      *  same pair (XrayConfig.Options.engineSocks*). */
     public static String buildConfig(Profile p, String user,
                                      String pass) {
+        return buildConfig(p, user, pass, SOCKS_PORT);
+    }
+
+    /** Config bound to the random session port (v2.56). An
+     *  out-of-range port is an explicit error, never a silent
+     *  fallback to the fixed legacy port. */
+    public static String buildConfig(Profile p, String user,
+                                     String pass, int port) {
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException(
+                    "bad sing-box socks port: " + port);
+        }
         if (!isSingBoxProtocol(p.protocol)) {
             throw new IllegalArgumentException("not a sing-box protocol: " + p.protocol);
         }
@@ -360,7 +390,7 @@ public final class SingBoxEngine {
         outbounds.add(obj("type", "direct", "tag", "direct"));
         Map<String, Object> inbound = obj(
                 "type", "socks", "tag", "socks-in",
-                "listen", "127.0.0.1", "listen_port", (long) SOCKS_PORT);
+                "listen", "127.0.0.1", "listen_port", (long) port);
         if (Health.loopbackCredsUsable(user, pass)) {
             inbound.put("users", Arrays.asList(obj(
                     "username", user, "password", pass)));
@@ -384,14 +414,35 @@ public final class SingBoxEngine {
                                    File stateDir, LogSink sink,
                                    String user, String pass)
             throws Exception {
-        startConfig(buildConfig(p, user, pass),
-                nativeLibDir, stateDir, sink);
+        stop();
+        int port = AetherEngine.allocateSessionPort(
+                AetherEngine.avoidPorts);
+        if (port <= 0) {
+            throw new IllegalStateException(
+                    "no free sing-box socks port");
+        }
+        myPort = port;
+        myUser = user == null ? "" : user;
+        myPass = pass == null ? "" : pass;
+        sessionPort = port;
+        sessionOwner = this;
+        try {
+            startConfig(buildConfig(p, user, pass, port),
+                    nativeLibDir, stateDir, sink, port);
+        } catch (Exception e) {
+            if (sessionOwner == this) {
+                sessionPort = 0;
+                sessionOwner = null;
+            }
+            myPort = 0;
+            throw e;
+        }
     }
 
 
     private synchronized void startConfig(String config, String nativeLibDir,
-                                          File stateDir, LogSink sink) throws Exception {
-        stop();
+                                          File stateDir, LogSink sink,
+                                          int port) throws Exception {
         if (!available(nativeLibDir)) {
             throw new IllegalStateException(
                     "sing-box engine unavailable on this CPU");
@@ -442,10 +493,10 @@ public final class SingBoxEngine {
                     + Health.redact(checkOut.toString().trim()));
         }
         try (Socket probe = new Socket()) {
-            probe.connect(new InetSocketAddress("127.0.0.1", SOCKS_PORT), 300);
+            probe.connect(new InetSocketAddress("127.0.0.1", port), 300);
             cfgFile.delete();
             throw new IllegalStateException(
-                    "engine port " + SOCKS_PORT + " already in use");
+                    "engine port " + port + " already in use");
         } catch (java.io.IOException free) { /* expected */ }
         this.configFile = cfgFile;
         List<String> args = Arrays.asList(
@@ -483,12 +534,30 @@ public final class SingBoxEngine {
         // generation) or engine death ends the wait.
         final long gen = generation;
         final Process proc = process;
+        final int port = socksPort();
         long deadline = timeoutMs <= 0 ? Long.MAX_VALUE
                 : System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
             if (gen != generation || proc != process || !isRunning()) return false;
             try (Socket s = new Socket()) {
-                s.connect(new InetSocketAddress("127.0.0.1", SOCKS_PORT), 1000);
+                s.connect(new InetSocketAddress("127.0.0.1", port), 1000);
+                // Verify it is really our SOCKS inbound, not a
+                // squatter that won the bind race: greeting must
+                // select username/password when creds are set
+                // (v2.56 audit).
+                s.setSoTimeout(1000);
+                java.io.OutputStream out = s.getOutputStream();
+                out.write(new byte[]{5, 2, 0, 2});
+                out.flush();
+                java.io.InputStream in = s.getInputStream();
+                int ver = in.read();
+                int method = in.read();
+                boolean wantAuth = Health.loopbackCredsUsable(
+                        myUser, myPass);
+                if (ver != 5 || method != (wantAuth ? 2 : 0)) {
+                    throw new java.io.IOException(
+                            "not the sing-box socks inbound");
+                }
                 Thread.sleep(250);
                 return gen == generation && proc == process && isRunning();
             } catch (Exception e) {
@@ -521,6 +590,14 @@ public final class SingBoxEngine {
     public synchronized void stop() {
         generation++;
         running = false;
+        final int port = myPort;
+        myPort = 0;
+        // Only the owning instance clears the static session
+        // port (v2.56, mirrors Aether v2.50 ownership).
+        if (sessionOwner == this) {
+            sessionPort = 0;
+            sessionOwner = null;
+        }
         if (configFile != null) { configFile.delete(); configFile = null; }
         if (process != null) {
             process.destroy();
@@ -566,7 +643,8 @@ public final class SingBoxEngine {
             // Verify the loopback SOCKS port is really free before
             // a restart/connect reuses it (bounded real check).
             lastStopPortFree = AetherEngine.waitPortsFree(
-                    new int[]{SOCKS_PORT}, 3000);
+                    port > 0 ? new int[]{port, SOCKS_PORT}
+                            : new int[]{SOCKS_PORT}, 3000);
         }
     }
 }

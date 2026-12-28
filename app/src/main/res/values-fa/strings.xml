@@ -179,11 +179,12 @@
     <string name="kill_switch">حالت مسدود TUN</string>
     <string name="log_network_changed">شبکه عوض شد و تست تونل ناموفق بود؛ در حال اتصال مجدد…</string>
 
-    <string name="update_repo_hint">مخزن گیت‌هاب (owner/name) — خالی یعنی بررسی آپدیت خاموش</string>
     <string name="update_check">بررسی آپدیت</string>
+    <string name="update_prerelease">بررسی نسخه آزمایشی (pre-release)</string>
+    <string name="update_current">نسخه فعلی: %1$s</string>
     <string name="update_checking">در حال بررسی آپدیت…</string>
     <string name="update_disabled">بررسی آپدیت خاموش است: اول مخزن گیت‌هاب را تنظیم کن.</string>
-    <string name="update_up_to_date">روی آخرین نسخه هستی (%1$s).</string>
+    <string name="update_up_to_date">همین حالا آخرین نسخه است (%1$s)</string>
     <string name="update_available">آپدیت موجود است: %1$s</string>
     <string name="update_download">باز کردن صفحهٔ دانلود</string>
     <string name="update_verify_failed">اعتبارسنجی آپدیت ناموفق بود (هش یا امضا). نصب نمی‌شود.</string>
@@ -427,6 +428,7 @@
     <string name="ae_psiphon_cleared">داده Psiphon پاک شد</string>
     <string name="ae_endpoint_found">endpoint پیدا شد: %1$s</string>
     <string name="ae_endpoint_none">endpoint سالمی پیدا نشد</string>
+    <string name="ae_no_endpoint_manual">هنوز endpoint ذخیره نشده. ویرایشگر Aether را باز کنید و اسکن endpoint را دستی اجرا کنید؛ endpoint پیدا شده حفظ و دوباره استفاده می‌شود.</string>
     <string name="ae_private_key">کلید خصوصی</string>
     <string name="ae_public_key">کلید عمومی</string>
     <string name="ae_keys_desc">کلیدهای WARP این پروفایل؛ با دکمه بالا تازه می‌شوند.</string>
@@ -713,6 +715,7 @@
     <string name="set_obs_type">نوع Observatory</string>
     <string name="set_obs_interval">بازه Observatory (ثانیه)</string>
     <string name="set_boot">اتصال بعد از روشن شدن گوشی</string>
+    <string name="set_exit_ip_auto">بررسی خودکار آی‌پی خروجی</string>
     <string name="set_system_vpn">تنظیمات VPN سیستم</string>
     <string name="set_real_delay_url">آدرس تست تأخیر واقعی</string>
     <string name="set_concurrent">تست‌های همزمان</string>

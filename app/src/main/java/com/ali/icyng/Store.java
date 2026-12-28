@@ -772,6 +772,12 @@ public class Store {
         catch (ClassCastException e) { return def; }
     }
     public void setStr(String k, String v) { sp.edit().putString(k, v).apply(); }
+    /** Synchronous save (was-connected must survive an app
+     *  update killing the process, v2.56). */
+    public boolean setStrCommit(String k, String v) {
+        try { return sp.edit().putString(k, v).commit(); }
+        catch (Throwable e) { return false; }
+    }
     public int getInt(String k, int def) {
         try { return sp.getInt(k, def); }
         catch (ClassCastException e) {

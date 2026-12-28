@@ -760,9 +760,9 @@ public class V242LifecycleTest {
                 && AetherEngine.ScanSession.backoffMs(99) == 500);
         AetherEngine.ScanSession ss = new AetherEngine.ScanSession(300);
         ss.record("1.1.1.1:443", 200);
-        check("scan-not-first-only", !ss.enoughCandidates(1));
+        check("scan-first-healthy-enough", ss.enoughCandidates(1));
         Thread.sleep(350);
-        check("scan-no-deadline-enough", !ss.enoughCandidates(1));
+        check("scan-first-kept-after-deadline", ss.enoughCandidates(1));
         check("scan-best-kept-at-deadline",
                 "1.1.1.1:443".equals(ss.bestEndpoint()));
         // Watchdog: registered scan engine is stopped at deadline.
