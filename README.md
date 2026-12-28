@@ -4,6 +4,8 @@
 
 **English** · [فارسی](#فارسی)
 
+**Telegram channel:** [t.me/IcyClient](https://t.me/IcyClient)
+
 IcyNG is an original, open-source Android VPN client with its own blue-and-black identity: config list grouped by subscription, one-tap connect, live stats, Persian-first RTL with full English LTR. Original code and icons.
 
 No configuration or subscription is embedded in the app: you import your own configs/subscriptions at runtime, and they never leave your device except to connect to the servers you chose.
@@ -46,6 +48,8 @@ GPL-3.0 — see [LICENSE](LICENSE). Bundled cores keep their own licenses: Xray-
 ## فارسی
 
 [English](#icyng) · **فارسی**
+
+**کانال تلگرام:** [t.me/IcyClient](https://t.me/IcyClient)
 
 IcyNG یک کلاینت VPN اندرویدی متن‌باز و اورجینال با هویت آبی-مشکی خودش است: لیست کانفیگ گروه‌بندی‌شده بر اساس اشتراک، اتصال با یک ضربه، آمار زنده، فارسی راست‌به‌چپ و انگلیسی کامل چپ‌به‌راست. کد و آیکون‌ها اورجینال هستند.
 
