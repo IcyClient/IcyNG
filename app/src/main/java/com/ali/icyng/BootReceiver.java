@@ -29,14 +29,16 @@ public class BootReceiver extends BroadcastReceiver {
         // a VPN the user turned off.
         boolean replaced = Intent.ACTION_MY_PACKAGE_REPLACED
                 .equals(intent.getAction());
-        boolean wasConnected = replaced
+        long wasAt = store.getLong("wasConnectedAtMs", 0L);
+        long wasAge = System.currentTimeMillis() - wasAt;
+        boolean wasFresh = wasAt > 0 && wasAge >= 0
+                && wasAge < 3600_000L;
+        boolean wasConnected = replaced && wasFresh
                 && store.getBool("wasConnected", false);
         String wasProfileId = wasConnected
                 ? store.getStr("wasConnectedProfileId", "") : "";
-        if (wasConnected) {
-            store.setBoolCommit("wasConnected", false);
-            store.setStrCommit("wasConnectedProfileId", "");
-        }
+        // Flag consumed only after a successful start below
+        // (audit v2.62): an FGS failure must not lose it.
         if (!wasConnected
                 && !store.getBool("connectAfterBoot", false)) return;
         // Consent already granted: start the VPN service directly
@@ -51,6 +53,10 @@ public class BootReceiver extends BroadcastReceiver {
                 if (android.os.Build.VERSION.SDK_INT >= 26)
                     ctx.startForegroundService(svc);
                 else ctx.startService(svc);
+                if (wasConnected) {
+                    store.setBoolCommit("wasConnected", false);
+                    store.setStrCommit("wasConnectedProfileId", "");
+                }
             } catch (Throwable e) {
                 // Never silent: boot auto-connect failure is logged
                 // (redacted) so it is diagnosable from the log page.

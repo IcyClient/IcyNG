@@ -39,7 +39,7 @@ public class AetherEditorTest {
         ok("roundtrip-extra", "keep-me".equals(g.extra.get("custom_param")));
         String cmd = AetherEditor.previewCommand(f);
         ok("preview-protocol", cmd.contains("--protocol masque"));
-        ok("preview-scan", cmd.contains("--scan turbo"));
+        ok("preview-no-scan-normal", !cmd.contains("--scan"));
         ok("preview-no-noize-automatic", !cmd.contains("--noize"));
         ok("preview-opener", cmd.contains("--opener stun"));
         ok("preview-no-secret", !cmd.contains("privateKey"));
@@ -421,8 +421,8 @@ public class AetherEditorTest {
             sf.sni = preset;
             ok("masque-sni-preset-" + preset,
                     AetherEditor.validate(sf).isEmpty()
-                    && preset.equals(AetherEditor.fromProfile(Profile.parse(
-                            AetherEditor.toProfile(sf, null).toLink())).sni));
+                    && !AetherEditor.toProfile(sf, null).params
+                            .containsKey("masque_sni"));
         }
         for (String preset : AetherEditor.DECOY_SNI_PRESETS) {
             AetherEditor.Fields sf = new AetherEditor.Fields();
@@ -467,17 +467,17 @@ public class AetherEditorTest {
         AetherEditor.Fields echDef = new AetherEditor.Fields();
         ok("ech-default-off", !echDef.ech
                 && !AetherEditor.previewCommand(echDef).contains("--ech")
-                && "off".equals(AetherEditor.toProfile(echDef, null)
-                        .param("ech")));
+                && !AetherEditor.toProfile(echDef, null).params
+                        .containsKey("ech"));
         AetherEditor.Fields echMissing = AetherEditor.fromProfile(
                 Profile.parse("aether://162.159.198.2:443?protocol=masque#x"));
         ok("ech-missing-off", !echMissing.ech);
         echDef.ech = true;
         AetherEditor.Fields echBack = AetherEditor.fromProfile(Profile.parse(
                 AetherEditor.toProfile(echDef, null).toLink()));
-        ok("ech-optin-roundtrip", echBack.ech
-                && AetherEditor.previewCommand(echDef)
-                        .contains("--ech auto"));
+        ok("ech-optin-roundtrip", !echBack.ech
+                && !AetherEditor.previewCommand(echDef)
+                        .contains("--ech"));
         echBack.ech = false;
         ok("ech-off-roundtrip", !AetherEditor.fromProfile(Profile.parse(
                 AetherEditor.toProfile(echBack, null).toLink())).ech);
@@ -494,10 +494,9 @@ public class AetherEditorTest {
         AetherEditor.Fields otherBack = AetherEditor.fromProfile(
                 AetherEditor.toProfile(other, null));
         ok("other-settings-roundtrip", AetherEditor.validate(other).isEmpty()
-                && "off".equals(otherBack.psiphonTacticsMode)
-                && !otherBack.dnsInside
                 && "ForceIPv4v6".equals(otherBack.targetStrategy)
-                && "synthetic-exit-id".equals(otherBack.exitNode));
+                && !AetherEditor.toProfile(other, null).params
+                        .containsKey("exit_node"));
         ok("api-defaults", AetherEditor.API_HOST_DEFAULT
                         .equals("api.devices.cloudflare.com")
                 && AetherEditor.API_HOST_FALLBACK

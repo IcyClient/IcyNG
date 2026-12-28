@@ -113,18 +113,34 @@ public class IcyVpnService extends VpnService {
     private static final Object lifecycleLock = new Object();
     private int coreOwnerGen = -1;
 
-    /** At most 2 automatic restarts in any 10 minutes; beyond that the
-     *  connection stops once with a clear error instead of flapping. */
+    /** Flap guard = backoff, never auto-disconnect (owner):
+     *  claim always succeeds (unless one is in flight); the
+     *  caller waits flapBackoffMs() before restarting. */
     synchronized boolean claimAutoRestart() {
         long now = System.currentTimeMillis();
         while (!autoRestartTimes.isEmpty()
                 && now - autoRestartTimes.peekFirst() > 600_000L) {
             autoRestartTimes.pollFirst();
         }
-        if (autoRestartInFlight || autoRestartTimes.size() >= 2) return false;
+        if (autoRestartInFlight) return false;
         autoRestartTimes.addLast(now);
         autoRestartInFlight = true;
         return true;
+    }
+    synchronized long flapBackoffMs() {
+        return Health.flapBackoffMs(autoRestartTimes.size());
+    }
+    /** Sliced wait so user stop / generation change is instant. */
+    boolean sleepFlapBackoff(int gen) {
+        long wait = flapBackoffMs();
+        long slept = 0;
+        while (slept < wait) {
+            if (!running || gen != generation.get()) return false;
+            try { Thread.sleep(Math.min(1000L, wait - slept)); }
+            catch (InterruptedException e) { return false; }
+            slept += 1000L;
+        }
+        return running && gen == generation.get();
     }
 
     public static void log(String resName, String... args) {
@@ -341,6 +357,8 @@ public class IcyVpnService extends VpnService {
         try {
             Store st = new Store(this);
             st.setBoolCommit("wasConnected", connected);
+            st.setLongCommit("wasConnectedAtMs",
+                    connected ? System.currentTimeMillis() : 0L);
             st.setStrCommit("wasConnectedProfileId",
                     connected && profileId != null ? profileId : "");
         } catch (Throwable ignored) {}
@@ -671,7 +689,15 @@ public class IcyVpnService extends VpnService {
                 autoRestartInFlight = false;
                 return;
             }
-            failures++;
+            if (failures < 100000) failures++;
+            // Settings changed during retry apply to the next
+            // decision (audit v2.58 Health/retry).
+            autoReconnect = new Store(this)
+                    .getBool("autoReconnect", true);
+            maxRetries = Health.maxRetriesFor(
+                    XrayConfig.needsEngine(current),
+                    Math.max(0, Math.min(5,
+                            new Store(this).getInt("maxRetries", 3))));
             if (!stopCoreOnlyIfCurrent(gen)) {
                 autoRestartInFlight = false;
                 return;
@@ -704,7 +730,16 @@ public class IcyVpnService extends VpnService {
             statusCode = ST_CONNECTING;
             statusArg = "";
             refreshSurfaces();
-            try { Thread.sleep(wait); } catch (InterruptedException e) {
+            long until = System.currentTimeMillis() + wait;
+            while (gen == generation.get()) {
+                long left = until - System.currentTimeMillis();
+                if (left <= 0) break;
+                try { Thread.sleep(Math.min(left, 100L)); }
+                catch (InterruptedException e) {
+                    autoRestartInFlight = false; return;
+                }
+            }
+            if (gen != generation.get()) {
                 autoRestartInFlight = false; return;
             }
         }
@@ -1172,52 +1207,11 @@ public class IcyVpnService extends VpnService {
                 }
                 log("log_stage_probe_ok", String.valueOf(engineProbeMs));
                 if (XrayConfig.needsEngine(p)) {
-                    // Other settings + exit node (freedom or user config).
-                    // dns_inside=0 is honored ONLY as an explicit
-                    // editor-UI choice (provenance marker, stripped
-                    // by every import path). Paste/free/backup/
-                    // subscription values return DNS inside the
-                    // tunnel; manual/subscriptionId are not
-                    // provenance (audit v2.42).
-                    o.dnsInsideTunnel = engineProfile.effectiveDnsInside();
-                    if (engineProfile.dnsOutsideRequested()
-                            && o.dnsInsideTunnel) {
-                        logRaw("dns/mode warning: imported "
-                                + "dns_inside=0 ignored, DNS stays "
-                                + "inside tunnel");
-                    }
-                    if (!o.dnsInsideTunnel) {
-                        logRaw("dns/mode warning: dns-outside-tunnel");
-                    }
+                    // PattNG-only: DNS inside, freedom exit.
+                    o.dnsInsideTunnel = true;
                     o.targetStrategy = engineProfile.paramAny(
                             "target_strategy", "targetStrategy");
                     Profile exitProfile = null;
-                    String exitNode = engineProfile.paramAny(
-                            "exit_node", "exitNode", "exit").trim();
-                    if (!exitNode.isEmpty()
-                            && !exitNode.equalsIgnoreCase("freedom")) {
-                        exitProfile = profileById(exitNode);
-                        if (exitProfile != null) {
-                            exitProfile = exitProfile.copy();
-                            exitProfile.stripUserAllowInsecure();
-                            if (allowInsecure && !exitProfile.hasValidPin())
-                                exitProfile.params.put(
-                                        "user_allow_insecure", "1");
-                        }
-                        if (exitProfile == null
-                                || "custom".equals(exitProfile.protocol)
-                                || !exitProfile.param("detour_protocol").isEmpty()
-                                || XrayConfig.needsEngine(exitProfile)
-                                || SingBoxEngine.isSingBoxProtocol(
-                                        exitProfile.protocol)
-                                || !exitProfile.isConnectable()) {
-                            aetherEngine.stop();
-                            aetherActive = false;
-                            return "NR:" + getString(
-                                    R.string.log_exit_node_invalid, exitNode);
-                        }
-                        log("log_exit_node", exitProfile.name);
-                    }
                     config = XrayConfig.buildSocksHop(enginePort,
                             o, engineProfile, exitProfile);
                 } else {
@@ -1705,15 +1699,9 @@ public class IcyVpnService extends VpnService {
                     }
                     failures = 3; // shared restart path below
                 } else {
-                    if (!new Store(IcyVpnService.this)
-                            .getBool("autoReconnect", true)
-                            || new Store(IcyVpnService.this)
-                                    .getInt("healthIntervalSec", 60)
-                                    <= 0) {
-                        failures = 0;
-                        inconclusive = 0;
-                        continue;
-                    }
+                    // healthInterval<=0 never disables probing:
+                    // interval above already falls back to 60s,
+                    // so a dead tunnel cannot stay fake-Connected.
                     int socksPort = sessionSocksPort;
                     long bytesBeforeProbe = totalBytesForHealth();
                     long speedBefore = totalSpeedNow();
@@ -1748,10 +1736,24 @@ public class IcyVpnService extends VpnService {
                             String.valueOf(failures));
                 }
                 if (failures >= 3) {
-                    // Turning autoReconnect off mid-session stops
-                    // the monitor (audit v2.30).
+                    // Explicit autoReconnect opt-out: stop with a
+                    // clear error instead of fake Connected
+                    // (audit v2.62, same policy as watchdog).
                     if (!new Store(IcyVpnService.this)
-                            .getBool("autoReconnect", true)) return;
+                            .getBool("autoReconnect", true)) {
+                        if (gen != generation.get() || !running)
+                            return;
+                        running = false;
+                        statusCode = ST_ERROR;
+                        statusArg = getString(
+                                R.string.log_connection_error,
+                                "health check failed");
+                        if (!stopAllIfCurrent(gen)) return;
+                        stopForeground(true);
+                        stopSelf();
+                        refreshSurfaces();
+                        return;
+                    }
                     // Re-validate AFTER the probe: the user may have
                     // stopped and connected another profile (or a
                     // scan started) while the probe was in flight.
@@ -1766,15 +1768,13 @@ public class IcyVpnService extends VpnService {
                         continue;
                     }
                     if (!claimAutoRestart()) {
-                        if (gen != generation.get() || !running) return;
-                        log("log_flap_guard");
-                        running = false;
-                        statusCode = ST_ERROR;
-                        statusArg = getString(R.string.log_flap_guard);
-                        if (!stopAllIfCurrent(gen)) return;
-                        stopForeground(true);
-                        stopSelf();
-                        refreshSurfaces();
+                        // Another restart in flight: wait, never
+                        // auto-disconnect (owner).
+                        failures = 2;
+                        continue;
+                    }
+                    if (!sleepFlapBackoff(gen)) {
+                        autoRestartInFlight = false;
                         return;
                     }
                     if (AetherEngine.SCAN_ACTIVE.get()) {
@@ -2166,11 +2166,15 @@ public class IcyVpnService extends VpnService {
         try {
             android.net.NetworkCapabilities caps =
                     cm.getNetworkCapabilities(n);
+            // VALIDATED too (audit v2.62): a secondary/captive
+            // network must not replace the real physical one.
             return caps != null
                     && caps.hasCapability(android.net
                             .NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     && caps.hasCapability(android.net
-                            .NetworkCapabilities.NET_CAPABILITY_NOT_VPN);
+                            .NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    && caps.hasCapability(android.net
+                            .NetworkCapabilities.NET_CAPABILITY_VALIDATED);
         } catch (Throwable e) {
             return false;
         }
@@ -2183,6 +2187,8 @@ public class IcyVpnService extends VpnService {
      *  restores system default selection. */
     private void applyUnderlyingNetworks(
             android.net.Network n) {
+        if (n == null ? underlyingNetwork == null
+                : n.equals(underlyingNetwork)) return;
         underlyingNetwork = n;
         try {
             setUnderlyingNetworks(n == null ? null
@@ -2245,19 +2251,9 @@ public class IcyVpnService extends VpnService {
                                 != Health.ProbeVerdict.DEAD) return;
                         if (genAtEvent != generation.get()) return;
                         if (AetherEngine.SCAN_ACTIVE.get()) return;
-                        if (!claimAutoRestart()) {
-                            // Dead verdict + no restart budget:
-                            // never stay fake-Connected (v2.52).
-                            log("log_flap_guard");
-                            running = false;
-                            statusCode = ST_ERROR;
-                            statusArg = getString(
-                                    R.string.log_flap_guard);
-                            if (!stopAllIfCurrent(genAtEvent))
-                                return;
-                            stopForeground(true);
-                            stopSelf();
-                            refreshSurfaces();
+                        if (!claimAutoRestart()) return;
+                        if (!sleepFlapBackoff(genAtEvent)) {
+                            autoRestartInFlight = false;
                             return;
                         }
                         if (AetherEngine.SCAN_ACTIVE.get()
@@ -2321,13 +2317,12 @@ public class IcyVpnService extends VpnService {
                     @Override public void onCapabilitiesChanged(
                             android.net.Network network,
                             android.net.NetworkCapabilities caps) {
-                        if (running && tun != null && caps != null
-                                && caps.hasCapability(android.net
-                                        .NetworkCapabilities
-                                        .NET_CAPABILITY_NOT_VPN)
-                                && caps.hasCapability(android.net
-                                        .NetworkCapabilities
-                                        .NET_CAPABILITY_INTERNET)) {
+                        android.net.ConnectivityManager cm2 =
+                                getSystemService(android.net
+                                        .ConnectivityManager.class);
+                        if (running && tun != null
+                                && isUnderlyingCandidate(
+                                        cm2, network)) {
                             applyUnderlyingNetworks(network);
                         }
                     }
@@ -2554,7 +2549,9 @@ public class IcyVpnService extends VpnService {
                         running && statusCode == ST_CONNECTED
                         ? R.string.notif_connected_title
                         : R.string.notif_connecting_title)
-                        + (name.isEmpty() ? "" : " — " + name))
+                        + (name.isEmpty() ? "" : " — "
+                            + (name.length() > 24
+                                ? name.substring(0, 24) + "…" : name)))
                 .setContentText(showSpeed ? speedText
                         : lc.getString(running
                                 && statusCode == ST_CONNECTED

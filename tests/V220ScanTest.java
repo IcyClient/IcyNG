@@ -173,8 +173,7 @@ public class V220ScanTest {
         hs.params.put("protocol", "masque");
         hs.params.put("transport", "h2");
         hs.params.put("fragment", "1");
-        hs.params.put("handshake_psiphon", "1");
-        hs.params.put("handshake_region", "DE");
+        hs.params.put("handshake_via", "DE");
         java.util.List<String> hsArgs =
                 AetherEngine.buildArgs(hs, "/x", "/y");
         check("handshake-forces-h3",
@@ -191,7 +190,7 @@ public class V220ScanTest {
         cf.psiphonRegion = "";
         Profile cp = AetherEditor.toProfile(cf, null);
         check("two-countries-independent",
-                "DE".equals(cp.params.get("handshake_region"))
+                "DE".equals(cp.params.get("handshake_via"))
                         && !cp.params.containsKey("psiphon_region"));
 
         // ---- QR preview aspect: usable size, cover without stretch

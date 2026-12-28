@@ -109,6 +109,8 @@ public class MainActivity extends Activity {
     boolean tickerRunning = false;
     boolean safeStart = false;
     Dialog openSheet;
+    final java.util.Deque<Dialog> sheetStack = new java.util.ArrayDeque<>();
+    java.util.Set<String> favCache;
     String lastPillText = "";
     final java.util.Set<Integer> helpOpen = new java.util.HashSet<>();
     volatile boolean pingBusy = false;
@@ -500,7 +502,8 @@ public class MainActivity extends Activity {
         AetherEngine.cancelActiveScan();
         stopTicker();
         handler.removeCallbacksAndMessages(null);
-        if (openSheet != null) { openSheet.dismiss(); openSheet = null; }
+        for (Dialog d : new java.util.ArrayList<>(sheetStack)) d.dismiss();
+        sheetStack.clear(); openSheet = null;
         super.onDestroy();
     }
 
@@ -853,13 +856,17 @@ public class MainActivity extends Activity {
             dialog.getWindow().setDimAmount(0.55f);
         }
         dialog.setOnDismissListener(d -> {
-            if (openSheet == dialog) openSheet = null;
-            // Closing the editor sheet must not orphan a running
-            // endpoint scan: with no time cap it would lock
-            // connect forever with no cancel button (audit v2.45).
-            if (AetherEngine.SCAN_ACTIVE.get())
+            sheetStack.remove(dialog);
+            openSheet = sheetStack.peekLast();
+            // Only closing the LAST sheet (the editor itself)
+            // cancels a scan; closing a nested chooser/log over
+            // the editor must not kill it silently (audit v2.58).
+            // With no time cap an orphaned scan would lock
+            // connect forever with no cancel button (v2.45).
+            if (sheetStack.isEmpty() && AetherEngine.SCAN_ACTIVE.get())
                 AetherEngine.cancelActiveScan();
         });
+        sheetStack.addLast(dialog);
         openSheet = dialog;
         dialog.show();
         if (animatorScale() > 0f) {
@@ -1007,7 +1014,6 @@ public class MainActivity extends Activity {
                 freePage, subsPage, !helpOpen.isEmpty(), tab)) {
             case 1:
                 openSheet.dismiss();
-                openSheet = null;
                 return true;
             case 2:
                 freePage = false;
@@ -1035,6 +1041,7 @@ public class MainActivity extends Activity {
     }
 
     void buildShell() {
+        favCache = null;
         try {
             buildShellInner();
         } catch (Throwable e) {
@@ -1159,6 +1166,19 @@ public class MainActivity extends Activity {
             TextView label = tv(getString(labels[i]), 12,
                     active ? P.onPrimary : P.muted, active);
             label.setGravity(Gravity.CENTER);
+            // Graphic scale intact (owner): equal-weight tabs,
+            // one line, autoshrink long labels (Apps & Routing)
+            // instead of wrapping/clipping or resizing the bar.
+            label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            label.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                label.setAutoSizeTextTypeUniformWithConfiguration(
+                        8, 12, 1,
+                        android.util.TypedValue.COMPLEX_UNIT_SP);
+            }
             item.addView(label);
             ripple(item, 999);
             pressFeedback(item);
@@ -2801,6 +2821,17 @@ public class MainActivity extends Activity {
                     ? View.GONE : View.VISIBLE);
             content.addView(groupBody);
             headerRow.setOnClickListener(v -> {
+                if (isCollapsed) {
+                    // Rows were never built (audit v2.58 ANR):
+                    // expanding rebuilds the page with them.
+                    java.util.Set<String> now2 = new java.util.HashSet<>(
+                            java.util.Arrays.asList(store.getStr(
+                                    "collapsedGroups", "").split("\n")));
+                    now2.remove(collapseKey);
+                    store.setStr("collapsedGroups", joinStr("\n", now2));
+                    buildShell();
+                    return;
+                }
                 boolean show = groupBody.getVisibility() != View.VISIBLE;
                 groupBody.setVisibility(show ? View.VISIBLE : View.GONE);
                 chevron.setText(show ? "\u2303" : "\u2304");
@@ -2821,11 +2852,11 @@ public class MainActivity extends Activity {
             boolean twoCol = store.getBool("twoColumn", false);
             LinearLayout pairRow = null;
             for (Profile p : e.getValue()) {
-                // Collapsed rows are invisible: they must not
-                // consume the display limit and hide later
-                // groups (audit v2.51).
-                if (!isCollapsed && shown >= serverLimit) break;
-                if (!isCollapsed) shown++;
+                // Collapsed: build no rows at all (audit v2.58:
+                // thousands of invisible Views froze Servers).
+                if (isCollapsed) break;
+                if (shown >= serverLimit) break;
+                shown++;
                 View rowView = configRow(p);
                 if (!twoCol) { groupBody.addView(rowView); continue; }
                 if (pairRow == null) {
@@ -3502,7 +3533,8 @@ public class MainActivity extends Activity {
         top.addView(name, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         top.addView(lastPingChip(p));
-        boolean fav = favoriteIds().contains(p.id);
+        if (favCache == null) favCache = favoriteIds();
+        boolean fav = favCache.contains(p.id);
         TextView star = tv(fav ? "★" : "☆", 18, fav ? P.amber : P.muted, true);
         star.setPadding(dp(6), dp(1), dp(1), dp(1));
         star.setContentDescription(getString(fav
@@ -3549,6 +3581,7 @@ public class MainActivity extends Activity {
             boolean wasSelected = selected != null
                     && selected.id.equals(p.id);
             selected = p; store.setSelectedId(p.id);
+            IcyWidgetProvider.refreshAll(this);
             if (!wasSelected && Health.switchOnTap(
                     IcyVpnService.running, connecting
                             || IcyVpnService.statusCode
@@ -4199,21 +4232,18 @@ public class MainActivity extends Activity {
         Button transportBtn = aeChooser(gTransport, R.string.ae_transport, R.string.ae_transport_desc,
                 AetherEditor.TRANSPORTS, new String[]{"HTTP/3", "HTTP/2"}, transport,
                 () -> { if (updateVis[0] != null) updateVis[0].run(); });
-        LinearLayout gSni = aeGroup(box);
-        EditText sni = aeSniInput(gSni, R.string.ae_sni, R.string.ae_sni_desc,
-                f.sni, AetherEditor.MASQUE_SNI_PRESETS);
+        LinearLayout gSni = aeGroup(box); gSni.setVisibility(View.GONE);
+        EditText sni = new EditText(this); sni.setText("auto");
         LinearLayout gEch = aeGroup(box);
-        Switch ech = aeSwitch(gEch, R.string.ae_ech, R.string.ae_ech_desc, f.ech);
+        // ECH only in WARP-keys section (PattNG), not config.
+        Switch ech = aeSwitch(gEch, R.string.ae_ech, R.string.ae_ech_desc, false);
         LinearLayout gFragment = aeGroup(box);
         Switch fragment = aeSwitch(gFragment, R.string.ae_fragment, R.string.ae_fragment_desc, f.fragment);
         int[] scan = {aeIdx(AetherEditor.SCAN_MODES, f.scan)};
         aeChooser(box, R.string.ae_scan, R.string.ae_scan_desc,
                 AetherEditor.SCAN_MODES,
-                new String[]{"Turbo", "Balanced", "Thorough", "Verified", "Ironclad"}, scan);
-        int[] obf = {aeIdx(AetherEditor.OBFUSCATIONS, f.obfuscation)};
-        aeChooser(box, R.string.ae_obfuscation, R.string.ae_obfuscation_desc,
-                AetherEditor.OBFUSCATIONS,
-                new String[]{"Automatic", "Off", "Light", "Firewall", "Balanced", "GFW", "Aggressive"}, obf);
+                new String[]{"Off", "Turbo", "Balanced", "Thorough", "Verified", "Ironclad"}, scan);
+        int[] obf = {0}; // obfuscation deleted (PattNG-only)
         LinearLayout gFp = aeGroup(box);
         int[] fp = {aeIdx(AetherEditor.FINGERPRINTS, f.fingerprint)};
         aeChooser(gFp, R.string.ae_fingerprint, R.string.ae_fingerprint_desc,
@@ -4232,30 +4262,8 @@ public class MainActivity extends Activity {
         // usable user config as the exit hop. A stored id that no
         // longer resolves stays visible so it can be changed.
         aeSection(box, R.string.ae_section_exit);
-        java.util.List<Profile> exitCandidates = store.loadProfiles();
-        java.util.List<String> exitValues = AetherEditor.exitNodeOptions(
-                exitCandidates, existing == null ? "" : existing.id,
-                f.exitNode);
-        String[] exitValueArr = exitValues.toArray(new String[0]);
-        String[] exitLabels = new String[exitValueArr.length];
-        for (int i = 0; i < exitValueArr.length; i++) {
-            if (exitValueArr[i].equals("freedom")) {
-                exitLabels[i] = "freedom";
-                continue;
-            }
-            exitLabels[i] = exitValueArr[i];
-            for (Profile cand : exitCandidates) {
-                if (cand.id.equals(exitValueArr[i])) {
-                    exitLabels[i] = cand.name + " (" + cand.badge() + ")";
-                    break;
-                }
-            }
-        }
-        int[] exitIdx = {aeIdx(exitValueArr,
-                f.exitNode == null || f.exitNode.trim().isEmpty()
-                        ? "freedom" : f.exitNode.trim())};
-        aeChooser(box, R.string.ae_exit_node, R.string.ae_exit_node_desc,
-                exitValueArr, exitLabels, exitIdx);
+        String[] exitValueArr = {"freedom"};
+        int[] exitIdx = {0};
         EditText exitFm = aeInput(box, R.string.ae_exit_finalmask, R.string.ae_exit_finalmask_desc, f.exitFinalMask, true);
         String fmCurrent = AetherEditor.finalMaskPresetOf(f.exitFinalMask);
         boolean fmCustom = fmCurrent.equals("custom");
@@ -4281,9 +4289,7 @@ public class MainActivity extends Activity {
                     exitFm.setText(AetherEditor.finalMaskPresetJson(
                             AetherEditor.FINALMASK_PRESETS[pick]));
                 }));
-        EditText decoySni = aeSniInput(box, R.string.ae_decoy_sni,
-                R.string.ae_decoy_sni_desc, f.decoySni,
-                AetherEditor.DECOY_SNI_PRESETS);
+        EditText decoySni = new EditText(this);
         EditText exitDm = aeInput(box, R.string.ae_exit_dialmode, R.string.ae_exit_dialmode_desc, f.dialMode, true);
         int[] dmPreset = {aeIdx(AetherEditor.DIALMODE_PRESETS,
                 f.dialMode.trim().isEmpty() ? "default" : f.dialMode.trim())};
@@ -4373,11 +4379,7 @@ public class MainActivity extends Activity {
         aeChooser(gPsiDetails, R.string.ae_psiphon_mode, 0, AetherEditor.PSIPHON_MODES,
                 new String[]{"Automatic", "CDN fronting only", "Direct only"},
                 psiMode);
-        int[] tacticsMode = {aeIdx(AetherEditor.TACTICS_MODES,
-                f.psiphonTacticsMode)};
-        aeChooser(gPsiDetails, R.string.ae_tactics_mode, 0,
-                AetherEditor.TACTICS_MODES,
-                new String[]{"Automatic", "Off", "On"}, tacticsMode);
+        int[] tacticsMode = {0};
         EditText psiTactics = aeInput(gPsiDetails, R.string.ae_psiphon_tactics, 0,
                 f.psiphonTactics, true);
         EditText psiCdnIps = aeInput(gPsiDetails, R.string.ae_psiphon_cdn_ips, 0,
@@ -4414,8 +4416,11 @@ public class MainActivity extends Activity {
             row.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
             cdnBox.addView(row);
         }
-        Switch psiBundled = aeSwitch(gPsiDetails, R.string.ae_psiphon_bundled, 0,
-                f.psiphonBundled);
+        // No dead switch (audit v2.58): bundled list is the
+        // only supported source; show it as fixed text.
+        Switch psiBundled = new Switch(this);
+        psiBundled.setChecked(true);
+        psiBundled.setEnabled(false);
         Button clearPsi = compactBtn(btn(getString(R.string.ae_clear_psiphon),
                 P.surface2, P.teal), 14);
         gPsiDetails.addView(clearPsi);
@@ -4500,8 +4505,8 @@ public class MainActivity extends Activity {
         // Other settings: collapsible, closed by default.
         LinearLayout otherBox = aeCollapsible(box,
                 getString(R.string.ae_other_settings), false);
-        Switch dnsInside = aeSwitch(otherBox, R.string.ae_dns_inside, 0,
-                f.dnsInside);
+        Switch dnsInside = new Switch(this);
+        dnsInside.setChecked(true);
         int[] targetStrategy = {aeIdx(AetherEditor.TARGET_STRATEGIES,
                 f.targetStrategy)};
         aeChooser(otherBox, R.string.ae_target_strategy, 0,
@@ -4531,8 +4536,7 @@ public class MainActivity extends Activity {
                     hsPsi.isChecked());
             gTransport.setVisibility(vis.contains("transport")
                     ? View.VISIBLE : View.GONE);
-            gSni.setVisibility(vis.contains("masqueSni")
-                    ? View.VISIBLE : View.GONE);
+            gSni.setVisibility(View.GONE);
             gEch.setVisibility(vis.contains("ech")
                     ? View.VISIBLE : View.GONE);
             gFragment.setVisibility(vis.contains("fragment")
@@ -4613,18 +4617,13 @@ public class MainActivity extends Activity {
                 if (cancelledSession != null) cancelledSession.cancel();
                 AetherEngine eng = scanEngine[0];
                 if (eng != null) {
+                    // Claim released ONLY by the scan thread's
+                    // finally (audit v2.62): early release let a
+                    // new scan/connect race the old thread on
+                    // the same ports/state-dir.
                     new Thread(() -> {
                         try { eng.stop(); } catch (Exception ignored) {}
-                        // Release the claim as soon as the engine
-                        // has really stopped (stop verifies the
-                        // ports are free): a new scan/connect can
-                        // start immediately, and the cancelled
-                        // scan thread's late cleanup cannot clear
-                        // the new claim (audit v2.47).
-                        AetherEngine.releaseScanClaim(cancelledSession);
                     }, "aether-scan-cancel").start();
-                } else {
-                    AetherEngine.releaseScanClaim(cancelledSession);
                 }
                 // Normal state right now, not after cleanup: the
                 // scan thread's late finish is ignored by session
@@ -4677,6 +4676,7 @@ public class MainActivity extends Activity {
             // Capture editor fields on the UI thread; rounds reuse
             // them and never read EditTexts from the scan thread.
             final AetherEditor.Fields scanFields = collectRef[0].get();
+            if ("off".equals(scanFields.scan)) scanFields.scan = "turbo";
             // IPv4+IPv6 both really active in the scan too (owner):
             // candidates from both families compete on real ping.
             scanFields.ipVersion = "both";
@@ -4864,10 +4864,11 @@ public class MainActivity extends Activity {
                     } else if (collectRef[0] != null) {
                         AetherEditor.Fields now = collectRef[0].get();
                         if (AetherEditor.applyScannedEndpoint(
-                                now, result, ms)) {
+                                now, result, ms, scanFields.protocol)) {
                             if (AetherEditor.scannedEndpointIsOuterHop(
                                     now.protocol)) {
                                 outerHop.setText(now.outerHop);
+                                innerHop.setText(now.innerHop);
                             } else {
                                 address.setText(now.address);
                                 port.setText(String.valueOf(now.port));
@@ -4898,6 +4899,7 @@ public class MainActivity extends Activity {
                     protoBtn.setText(protoLabels[proto[0]] + "  \u2304");
                     if (updateVis[0] != null) updateVis[0].run();
                 }
+                warpRegCancelled = false; // before thread (race)
                 CharSequence warpLabel = warpKeys.getText();
                 warpKeys.setText(getString(R.string.cancel));
                 warpKeys.setOnClickListener(cancelView -> {
@@ -4912,6 +4914,13 @@ public class MainActivity extends Activity {
                 apiSrc.params.put("api_host", apiHost.getText().toString().trim());
                 apiSrc.params.put("ech", ech.isChecked() ? "auto" : "off");
                 if (fragment.isChecked()) apiSrc.params.put("fragment", "1");
+                apiSrc.params.put("fingerprint",
+                        AetherEditor.FINGERPRINTS[fp[0]]);
+                apiSrc.params.put("exit_loc", f.exitCountry);
+                apiSrc.params.put("finalMask",
+                        exitFm.getText().toString().trim());
+                apiSrc.params.put("dialMode",
+                        exitDm.getText().toString().trim());
                 new Thread(() -> {
                     boolean ok = registerWarpKeys(mode, apiSrc);
                     boolean cancelled = warpRegCancelled;
@@ -5087,6 +5096,10 @@ public class MainActivity extends Activity {
             if (!ok) { toastSaveFailed(); return false; }
             reloadProfilesKeepingSelection();
             toast(getString(R.string.ae_saved));
+            IcyWidgetProvider.refreshAll(this);
+            if (existing != null && (existing.id.equals(IcyVpnService.activeId)
+                    || saved.id.equals(IcyVpnService.activeId)))
+                reconnectAfterSettings(saved.id);
             buildShell();
             return true;
         }, true);
@@ -5166,7 +5179,6 @@ public class MainActivity extends Activity {
             // when the plain attempt fails, and only call it
             // success when a real identity file was saved.
             boolean ok = false;
-            warpRegCancelled = false;
             for (int attempt = 0; attempt < 2 && !ok
                     && !warpRegCancelled; attempt++) {
                 java.util.List<String> regArgs =
@@ -5745,34 +5757,34 @@ public class MainActivity extends Activity {
                     ? ManualProfile.TRANSPORTS[transportIdx[0]] : "";
             fields.security = vis.contains("security")
                     ? ManualProfile.SECURITIES[securityIdx[0]] : "";
-            fields.sni = vis.contains("sni") ? textOf(f, "sni") : "";
-            fields.host = vis.contains("host") ? textOf(f, "host") : "";
-            fields.path = vis.contains("path") ? textOf(f, "path") : "";
-            fields.fingerprint = vis.contains("fingerprint") ? textOf(f, "fingerprint") : "";
-            fields.publicKeyReality = vis.contains("publicKeyReality") ? textOf(f, "publicKeyReality") : "";
-            fields.shortId = vis.contains("shortId") ? textOf(f, "shortId") : "";
+            fields.sni = vis.contains("sni") ? textOf(f, "sni") : init.sni;
+            fields.host = vis.contains("host") ? textOf(f, "host") : init.host;
+            fields.path = vis.contains("path") ? textOf(f, "path") : init.path;
+            fields.fingerprint = vis.contains("fingerprint") ? textOf(f, "fingerprint") : init.fingerprint;
+            fields.publicKeyReality = vis.contains("publicKeyReality") ? textOf(f, "publicKeyReality") : init.publicKeyReality;
+            fields.shortId = vis.contains("shortId") ? textOf(f, "shortId") : init.shortId;
             fields.credential = textOf(f, "credential");
-            fields.mux = vis.contains("mux") ? textOf(f, "mux") : "";
-            fields.finalMask = vis.contains("finalMask") ? textOf(f, "finalMask") : "";
-            fields.dialMode = vis.contains("dialMode") ? textOf(f, "dialMode") : "";
-            fields.decoySni = vis.contains("decoySni") ? textOf(f, "decoySni") : "";
-            fields.tcpUserTimeout = vis.contains("tcpUserTimeout") ? textOf(f, "tcpUserTimeout") : "";
-            fields.browserDialer = vis.contains("browserDialer") ? textOf(f, "browserDialer") : "";
-            fields.targetStrategy = vis.contains("targetStrategy") ? textOf(f, "targetStrategy") : "";
+            fields.mux = vis.contains("mux") ? textOf(f, "mux") : init.mux;
+            fields.finalMask = vis.contains("finalMask") ? textOf(f, "finalMask") : init.finalMask;
+            fields.dialMode = vis.contains("dialMode") ? textOf(f, "dialMode") : init.dialMode;
+            fields.decoySni = vis.contains("decoySni") ? textOf(f, "decoySni") : init.decoySni;
+            fields.tcpUserTimeout = vis.contains("tcpUserTimeout") ? textOf(f, "tcpUserTimeout") : init.tcpUserTimeout;
+            fields.browserDialer = vis.contains("browserDialer") ? textOf(f, "browserDialer") : init.browserDialer;
+            fields.targetStrategy = vis.contains("targetStrategy") ? textOf(f, "targetStrategy") : init.targetStrategy;
             fields.allowInsecure = vis.contains("allowInsecure") ? textOf(f, "allowInsecure") : "";
-            fields.alpn = vis.contains("alpn") ? textOf(f, "alpn") : "";
-            fields.cipherSuites = vis.contains("cipherSuites") ? textOf(f, "cipherSuites") : "";
-            fields.curvePreferences = vis.contains("curvePreferences") ? textOf(f, "curvePreferences") : "";
-            fields.sessionResumption = vis.contains("sessionResumption") ? textOf(f, "sessionResumption") : "";
-            fields.ech = vis.contains("ech") ? textOf(f, "ech") : "";
-            fields.verifyName = vis.contains("verifyName") ? textOf(f, "verifyName") : "";
-            fields.certFingerprint = vis.contains("certFingerprint") ? textOf(f, "certFingerprint") : "";
-            fields.spiderX = vis.contains("spiderX") ? textOf(f, "spiderX") : "";
-            fields.pqv = vis.contains("pqv") ? textOf(f, "pqv") : "";
-            fields.mode = vis.contains("mode") ? textOf(f, "mode") : "";
-            fields.serviceName = vis.contains("serviceName") ? textOf(f, "serviceName") : "";
-            fields.headerType = vis.contains("headerType") ? textOf(f, "headerType") : "";
-            fields.alterId = vis.contains("alterId") ? textOf(f, "alterId") : "";
+            fields.alpn = vis.contains("alpn") ? textOf(f, "alpn") : init.alpn;
+            fields.cipherSuites = vis.contains("cipherSuites") ? textOf(f, "cipherSuites") : init.cipherSuites;
+            fields.curvePreferences = vis.contains("curvePreferences") ? textOf(f, "curvePreferences") : init.curvePreferences;
+            fields.sessionResumption = vis.contains("sessionResumption") ? textOf(f, "sessionResumption") : init.sessionResumption;
+            fields.ech = vis.contains("ech") ? textOf(f, "ech") : init.ech;
+            fields.verifyName = vis.contains("verifyName") ? textOf(f, "verifyName") : init.verifyName;
+            fields.certFingerprint = vis.contains("certFingerprint") ? textOf(f, "certFingerprint") : init.certFingerprint;
+            fields.spiderX = vis.contains("spiderX") ? textOf(f, "spiderX") : init.spiderX;
+            fields.pqv = vis.contains("pqv") ? textOf(f, "pqv") : init.pqv;
+            fields.mode = vis.contains("mode") ? textOf(f, "mode") : init.mode;
+            fields.serviceName = vis.contains("serviceName") ? textOf(f, "serviceName") : init.serviceName;
+            fields.headerType = vis.contains("headerType") ? textOf(f, "headerType") : init.headerType;
+            fields.alterId = vis.contains("alterId") ? textOf(f, "alterId") : init.alterId;
             if (isCustom) {
                 for (String k : new String[]{"customKind",
                         "customVariant", "coreMinVersion"}) {
@@ -5833,6 +5845,7 @@ public class MainActivity extends Activity {
                     store.setSelectedId(saved.id);
                 }
                 toast(getString(R.string.profile_edited));
+                IcyWidgetProvider.refreshAll(this);
                 if (existing.id.equals(IcyVpnService.activeId)
                         || saved.id.equals(IcyVpnService.activeId))
                     reconnectAfterSettings(saved.id);
@@ -6280,6 +6293,7 @@ public class MainActivity extends Activity {
                     if (!store.setSecretStr(key, val.trim()))
                         toast(warnText("ذخیره امن ممکن نشد؛ ذخیره نشد.",
                                 "Secure storage unavailable; not saved."));
+                    else reconnectAfterSettings();
                     buildShell();
                 }));
         return b;
@@ -6353,7 +6367,6 @@ public class MainActivity extends Activity {
                 "172.19.0.1", Routing::isValidTunAddrV4));
         c.addView(tv(getString(R.string.set_hev_note), 12, P.muted, false));
         c.addView(tv(getString(R.string.set_mode_help), 12, P.muted, false));
-        c.addView(tv(getString(R.string.set_root_note), 12, P.muted, false));
         return c;
     }
 
@@ -6497,12 +6510,8 @@ public class MainActivity extends Activity {
         LinearLayout routingBox = settingsCategory(
                 R.string.settings_routing_section, "routing");
         LinearLayout route = card();
-        route.addView(toggle(getString(R.string.iran_bypass), "iranBypass", true));
-        route.addView(explain("سایت‌های ایرانی پیش‌فرض مستقیم می‌روند (دامنه و IP ایران).",
-                "Iranian sites go direct by default (Iran domains and IPs)."));
-        route.addView(toggle(getString(R.string.block_ads), "blockAds", false));
-        route.addView(explain("دامنه‌های تبلیغاتی شناخته‌شده مسدود می‌شوند.",
-                "Known ad domains are blocked."));
+        // Iran-direct / block-ads / block-+18 live in the
+        // Apps & Routing tab (owner), not Settings.
         route.addView(toggle(getString(R.string.lan_bypass), "lanBypass", true));
         route.addView(explain("آدرس‌های شبکه محلی مستقیم می‌روند تا چاپگر و مودم در دسترس بمانند.",
                 "LAN addresses go direct so local devices stay reachable."));
@@ -6517,6 +6526,28 @@ public class MainActivity extends Activity {
         LinearLayout notifCard = card();
         notifCard.addView(toggle(getString(R.string.notif_speed),
                 "notifSpeed", true));
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission
+                        .POST_NOTIFICATIONS)
+                        != android.content.pm.PackageManager
+                                .PERMISSION_GRANTED) {
+            Button notifPerm = btn(
+                    getString(R.string.notif_perm_settings),
+                    P.surface2, P.primaryLight);
+            notifPerm.setOnClickListener(v -> {
+                try {
+                    Intent i = new Intent(android.provider.Settings
+                            .ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings
+                                    .EXTRA_APP_PACKAGE,
+                                    getPackageName());
+                    startActivity(i);
+                } catch (Exception e) {
+                    toast(String.valueOf(e.getMessage()));
+                }
+            });
+            notifCard.addView(notifPerm);
+        }
         notifCard.addView(allowInsecureToggle());
         notifCard.addView(tv(warnText(
                 "دامنه: این گزینه برای همه پروفایل‌هاست و بررسی گواهی را خاموش می‌کند؛ فقط وقتی روشن کنید که سرور خودتان گواهی معتبر ندارد و pin هم ندارید. لینک یا فایل واردشده نمی‌تواند آن را روشن کند.",
@@ -6558,11 +6589,11 @@ public class MainActivity extends Activity {
         c.addView(dnsBtn);
         String dnsMode = store.getStr("dnsMode", "plain");
         c.addView(prefOption(getString(R.string.dns_mode_plain), "plain".equals(dnsMode),
-                () -> { store.setStr("dnsMode", "plain"); buildShell(); }));
+                () -> { store.setStr("dnsMode", "plain"); reconnectAfterSettings(); buildShell(); }));
         c.addView(prefOption(getString(R.string.dns_mode_doh), "doh".equals(dnsMode),
-                () -> { store.setStr("dnsMode", "doh"); buildShell(); }));
+                () -> { store.setStr("dnsMode", "doh"); reconnectAfterSettings(); buildShell(); }));
         c.addView(prefOption(getString(R.string.dns_mode_tcp), "tcp".equals(dnsMode),
-                () -> { store.setStr("dnsMode", "tcp"); buildShell(); }));
+                () -> { store.setStr("dnsMode", "tcp"); reconnectAfterSettings(); buildShell(); }));
         c.addView(toggle(getString(R.string.fake_dns), "fakeDns", false));
         return c;
     }
@@ -6707,7 +6738,9 @@ public class MainActivity extends Activity {
     String validPendingUpdateTag() {
         String tag = store.getStr("pendingUpdateTag", "");
         if (tag.isEmpty()) return "";
-        if (Updater.compareVersions(tag, currentVersion()) <= 0) {
+        if (Updater.compareVersions(tag, currentVersion()) <= 0
+                || (tag.contains("-")
+                    && !store.getBool("updatePrerelease", false))) {
             store.setStr("pendingUpdateTag", "");
             return "";
         }
@@ -6750,12 +6783,15 @@ public class MainActivity extends Activity {
                     });
                     return;
                 }
-                String abi = android.os.Build.SUPPORTED_ABIS.length > 0
-                        ? android.os.Build.SUPPORTED_ABIS[0] : "";
-                Updater.Asset asset = Updater.selectAsset(rel, abi);
+                String installedAbi = Updater.installedVariant(
+                        getApplicationInfo().nativeLibraryDir);
+                Updater.Asset asset = Updater.selectAssetForInstalled(
+                        rel, installedAbi,
+                        android.os.Build.SUPPORTED_ABIS);
                 runOnUiThread(() -> {
                     if (!alive()) return;
                     if (asset == null) {
+                        store.setStr("pendingUpdateTag", "");
                         if (!updateCheckQuiet) toast(getString(R.string.update_error,
                                 getString(R.string.update_no_apk_asset)));
                     } else {
@@ -6777,33 +6813,132 @@ public class MainActivity extends Activity {
     }
 
     void showUpdateDialog(Updater.Release rel, Updater.Asset asset) {
-        String message = asset.name + "\n" + asset.url
-                + (asset.digest.isEmpty() ? "" : "\nSHA-256: " + asset.digest)
-                + (rel.notes == null || rel.notes.trim().isEmpty()
-                        ? "" : "\n" + rel.notes)
-                + (asset.size > 0 ? "\n" + getString(
-                        R.string.update_size, fmtBytes(asset.size))
-                        : "");
+        String installedAbi = Updater.installedVariant(
+                getApplicationInfo().nativeLibraryDir);
+        String message = getString(R.string.update_current,
+                currentVersion()
+                + (installedAbi.isEmpty() ? "" : " (" + installedAbi + ")"))
+                + "\n" + asset.name
+                + "\n" + getString(R.string.update_verify_note);
         confirmSheet(getString(R.string.update_available, rel.tag), message,
-                getString(R.string.update_download), () -> openUpdatePage(asset));
+                getString(R.string.update_download),
+                () -> downloadAndInstallUpdate(rel, asset));
     }
 
-    /** Open the release asset in the browser. The app deliberately does
-     *  not download or install APKs itself and holds no install-packages
-     *  permission; the user reviews and installs outside the app. */
-    void openUpdatePage(Updater.Asset asset) {
-        try {
-            android.net.Uri uri = android.net.Uri.parse(asset.url);
-            String host = uri.getHost() == null ? "" : uri.getHost();
-            if (!"https".equals(uri.getScheme())
-                    || !(host.equals("github.com")
-                            || host.endsWith(".githubusercontent.com"))) {
-                throw new IllegalArgumentException();
+    /** Download the asset in-app, verify SHA-256 + signer +
+     *  package/versionCode, then hand to the system installer
+     *  (audit v2.62: no browser asset, no unverified install).
+     *  Same signer as installed, so update installs in place. */
+    void downloadAndInstallUpdate(Updater.Release rel,
+                                  Updater.Asset asset) {
+        toast(getString(R.string.update_downloading));
+        new Thread(() -> {
+            java.io.File dest = null;
+            try {
+                java.io.File dir = new java.io.File(
+                        getCacheDir(), "update");
+                if (!dir.exists()) dir.mkdirs();
+                String safeName = asset.name.replaceAll(
+                        "[^A-Za-z0-9._-]", "_");
+                dest = new java.io.File(dir, safeName);
+                Updater.download(asset, dest, null);
+                // SHA-256: release digest, else SHA256SUMS asset.
+                String expected = Updater.expectedSha256(asset, null);
+                if (expected.isEmpty()) {
+                    for (Updater.Asset a : rel.assets) {
+                        if (a.name.toUpperCase(
+                                java.util.Locale.ROOT)
+                                .contains("SHA256SUMS")) {
+                            java.io.File sums = new java.io.File(
+                                    dir, "SHA256SUMS.txt");
+                            Updater.download(a, sums, null);
+                            expected = Updater.expectedSha256(asset,
+                                    new String(java.nio.file.Files
+                                            .readAllBytes(sums.toPath()),
+                                            "UTF-8"));
+                            break;
+                        }
+                    }
+                }
+                if (expected.isEmpty()
+                        || !Updater.verifySha256(dest, expected)) {
+                    throw new Exception("SHA-256 mismatch");
+                }
+                android.content.pm.PackageManager pm =
+                        getPackageManager();
+                int flags = android.os.Build.VERSION.SDK_INT >= 28
+                        ? android.content.pm.PackageManager
+                                .GET_SIGNING_CERTIFICATES
+                        : android.content.pm.PackageManager
+                                .GET_SIGNATURES;
+                android.content.pm.PackageInfo archive =
+                        pm.getPackageArchiveInfo(
+                                dest.getAbsolutePath(), flags);
+                android.content.pm.PackageInfo installed =
+                        pm.getPackageInfo(getPackageName(), flags);
+                if (archive == null) throw new Exception("bad APK");
+                long instVc = android.os.Build.VERSION.SDK_INT >= 28
+                        ? installed.getLongVersionCode()
+                        : installed.versionCode;
+                long archVc = android.os.Build.VERSION.SDK_INT >= 28
+                        ? archive.getLongVersionCode()
+                        : archive.versionCode;
+                if (!Updater.archiveAcceptable(getPackageName(),
+                        archive.packageName, instVc, archVc)) {
+                    throw new Exception("package/version mismatch");
+                }
+                String instCert = Updater.certSha256Hex(
+                        firstSigner(installed));
+                String archCert = Updater.certSha256Hex(
+                        firstSigner(archive));
+                if (!Updater.sameSigner(instCert, archCert)) {
+                    throw new Exception("signer mismatch");
+                }
+                final java.io.File verified = dest;
+                runOnUiThread(() -> {
+                    if (!alive()) return;
+                    try {
+                        android.net.Uri uri = android.net.Uri.parse(
+                                "content://com.ali.icyng.share/"
+                                        + verified.getName());
+                        Intent i = new Intent(Intent.ACTION_VIEW);
+                        i.setDataAndType(uri,
+                                "application/vnd.android"
+                                        + ".package-archive");
+                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Exception e) {
+                        toast(getString(R.string.update_error,
+                                String.valueOf(e.getMessage())));
+                    }
+                });
+            } catch (Exception e) {
+                if (dest != null) dest.delete();
+                runOnUiThread(() -> {
+                    if (alive()) toast(getString(
+                            R.string.update_error,
+                            String.valueOf(e.getMessage())));
+                });
             }
-            startActivity(new Intent(Intent.ACTION_VIEW, uri));
-        } catch (Exception e) {
-            toast(getString(R.string.update_error, String.valueOf(e.getMessage())));
-        }
+        }, "update-download").start();
+    }
+
+    static byte[] firstSigner(
+            android.content.pm.PackageInfo info) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 28
+                    && info.signingInfo != null) {
+                android.content.pm.Signature[] sigs =
+                        info.signingInfo.getApkContentsSigners();
+                if (sigs != null && sigs.length > 0)
+                    return sigs[0].toByteArray();
+            }
+            if (info.signatures != null
+                    && info.signatures.length > 0)
+                return info.signatures[0].toByteArray();
+        } catch (Exception ignored) {}
+        return null;
     }
 
     /** Asset files (PattNG): import/list/delete files in the core
@@ -7244,6 +7379,12 @@ public class MainActivity extends Activity {
                 {R.string.help_chain_title, R.string.help_chain_body},
                 {R.string.help_rules_title, R.string.help_rules_body},
                 {R.string.help_backup_title, R.string.help_backup_body},
+                {R.string.help_conn_title, R.string.help_conn_body},
+                {R.string.help_aetherproto_title, R.string.help_aetherproto_body},
+                {R.string.help_free_title, R.string.help_free_body},
+                {R.string.help_sub_title, R.string.help_sub_body},
+                {R.string.help_settings_title, R.string.help_settings_body},
+                {R.string.help_privacy_title, R.string.help_privacy_body},
                 {R.string.help_faq_title, R.string.help_faq_body},
                 {R.string.help_about_title, R.string.help_about_body},
                 {R.string.help_report_title, R.string.help_report_body},
@@ -7352,6 +7493,7 @@ public class MainActivity extends Activity {
                                 "socksPort".equals(key) ? 10809 : 10808);
                         if (port >= 1024 && port <= 65535 && port != other) {
                             store.setInt(key, port);
+                            reconnectAfterSettings();
                         } else {
                             toast(getString(R.string.manual_invalid));
                         }
@@ -7369,6 +7511,7 @@ public class MainActivity extends Activity {
                     try {
                         XrayConfig.normalizeDns(v, store.getStr("dnsMode", "plain"));
                         store.setStr("dns", v.isEmpty() ? "1.1.1.1" : v);
+                        reconnectAfterSettings();
                     } catch (IllegalArgumentException e) {
                         toast(String.valueOf(e.getMessage()));
                     }
@@ -7381,7 +7524,10 @@ public class MainActivity extends Activity {
                 String.valueOf(store.getInt("mtu", 1400)), false, v0 -> {
                     try {
                         int mtu = Integer.parseInt(v0.trim());
-                        if (mtu >= 576 && mtu <= 9000) store.setInt("mtu", mtu);
+                        if (mtu >= 576 && mtu <= 9000) {
+                            store.setInt("mtu", mtu);
+                            reconnectAfterSettings();
+                        } else toast(getString(R.string.manual_invalid));
                     } catch (Exception ignored) {}
                     buildShell();
                 });
@@ -7489,9 +7635,26 @@ public class MainActivity extends Activity {
      *  persists in the existing Routing.PerApp store format and is
      *  applied by the service on the next connection. */
 
+    /** +18 block toggle in the Apps tab (owner): one key
+     *  (blockAdult), same toggle also in Settings > Routing. */
+    View adultBlockCard() {
+        LinearLayout c = card();
+        c.addView(toggle(getString(R.string.block_adult), "blockAdult", false));
+        c.addView(explain("روشن باشد سایت‌های غیراخلاقی +18 شناخته‌شده هنگام اتصال مسدود می‌شوند؛ خاموش باشد هیچ مسدودی نیست.",
+                "When on, known +18 adult sites are blocked while connected; when off, nothing is blocked."));
+        c.addView(toggle(getString(R.string.iran_bypass), "iranBypass", true));
+        c.addView(explain("سایت‌های ایرانی پیش‌فرض مستقیم می‌روند (دامنه و IP ایران).",
+                "Iranian sites go direct by default (Iran domains and IPs)."));
+        c.addView(toggle(getString(R.string.block_ads), "blockAds", false));
+        c.addView(explain("دامنه‌های تبلیغاتی شناخته‌شده مسدود می‌شوند.",
+                "Known ad domains are blocked."));
+        return c;
+    }
+
     // ---------- Per-app tab: apps (installed/system, icons) + sites ----------
     void showPerApp() {
         pageHeader(R.string.perapp_title);
+        content.addView(adultBlockCard());
         content.addView(perAppCard());
         content.addView(siteLinksCard());
         Routing.PerApp perApp = store.loadPerApp();
@@ -8039,8 +8202,14 @@ public class MainActivity extends Activity {
                     || IcyVpnService.statusCode
                             == IcyVpnService.ST_CONNECTING) {
                 try {
-                    startService(new Intent(this, IcyVpnService.class)
-                            .setAction(IcyVpnService.ACTION_REFRESH));
+                    // Imported DNS/per-app/credentials must apply
+                    // to the live session, not just refresh the
+                    // notification (audit v2.59).
+                    Intent restart = new Intent(this, IcyVpnService.class)
+                            .setAction(IcyVpnService.ACTION_RESTART);
+                    if (android.os.Build.VERSION.SDK_INT >= 26)
+                        startForegroundService(restart);
+                    else startService(restart);
                 } catch (Throwable ignored) {}
             }
             recreate();
@@ -8121,7 +8290,7 @@ public class MainActivity extends Activity {
             if (!checked) {
                 if (!store.setBoolCommit("allowInsecureUser", false)) {
                     toastSaveFailed();
-                }
+                } else reconnectAfterSettings();
                 buildShell();
                 return;
             }
@@ -8136,7 +8305,7 @@ public class MainActivity extends Activity {
                     () -> {
                         if (!store.setBoolCommit("allowInsecureUser", true)) {
                             toastSaveFailed();
-                        }
+                        } else reconnectAfterSettings();
                         buildShell();
                     });
         });
@@ -8196,11 +8365,7 @@ public class MainActivity extends Activity {
                             : R.string.toggle_off_next));
                 }
                 store.setBool(key, checked);
-                if (!"dynamicColor".equals(key)
-                        && !"twoColumn".equals(key)
-                        && !"notifSpeed".equals(key)
-                        && !"deleteConfirm".equals(key)
-                        && !"allGroupTab".equals(key))
+                if (!Health.nonSessionToggle(key))
                     reconnectAfterSettings();
                 if ("dynamicColor".equals(key) || "twoColumn".equals(key)) {
                     // Apply immediately: dynamic color must visibly
@@ -8545,7 +8710,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    void toast(String s) { Toast.makeText(getApplicationContext(), s, Toast.LENGTH_SHORT).show(); }
 
     String currentVersion() {
         try {

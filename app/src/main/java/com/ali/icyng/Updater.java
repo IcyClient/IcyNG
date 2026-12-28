@@ -18,9 +18,10 @@ import java.util.Map;
  * Simple update check (original code): GitHub Releases of the
  * project repo (owner/name, user-editable). The check button does
  * a real fetch; never a fake "up to date".
- * The app only reports a newer release and opens its page in the
- * browser after user confirmation; it never downloads or installs
- * APKs itself. SHA-256 helpers serve the geo data update.
+ * The app downloads the chosen asset itself, verifies SHA-256
+ * (release digest / SHA256SUMS) and that the APK signer matches
+ * the installed app (audit v2.62), then hands the verified file
+ * to the system installer. It never installs silently.
  */
 public final class Updater {
     private Updater() {}
@@ -71,6 +72,14 @@ public final class Updater {
      *  edited old release must not shadow a newer version
      *  (audit v2.56). */
     public static String tagFromAtom(String xml) {
+        return tagFromAtom(xml, true);
+    }
+
+    /** Highest VERSION tag (owner: GitHub update order must
+     *  follow version order, not publish/edit time). Stable
+     *  mode skips pre-release tags (containing '-'). */
+    public static String tagFromAtom(String xml,
+                                     boolean includePrerelease) {
         if (xml == null) return "";
         java.util.regex.Matcher m = java.util.regex.Pattern
                 .compile("/releases/tag/([A-Za-z0-9._+-]+)")
@@ -78,6 +87,7 @@ public final class Updater {
         String best = "";
         while (m.find()) {
             String t = m.group(1);
+            if (!includePrerelease && t.contains("-")) continue;
             if (best.isEmpty()
                     || compareVersions(t, best) > 0) best = t;
         }
@@ -257,21 +267,61 @@ public final class Updater {
             String n = a.name.toLowerCase(Locale.ROOT);
             if (!n.endsWith(".apk")) continue;
             if (abi != null && abiToken(n, abi.toLowerCase(Locale.ROOT))) return a;
-            if (n.contains("universal")) universal = a;
-            // A plain IcyNG.apk (no ABI marker) is our universal build.
-            if (n.equals("icyng.apk")) plain = a;
+            if (universal == null && abiToken(n, "universal"))
+                universal = a;
+            // Plain universal is EXACTLY IcyNG-v<version>.apk
+            // (audit v2.62: any no-ABI apk, last-wins, could
+            // pick a lite/extra APK). First exact match wins.
+            if (plain == null && n.matches(
+                    "icyng-v[0-9]+(\\.[0-9]+)*\\.apk"))
+                plain = a;
         }
         return universal != null ? universal : plain;
     }
 
-    /** Token match so x86 never matches an x86_64 asset. */
+    /** Installed variant from nativeLibraryDir (.../lib/arm64-v8a
+     *  or .../lib/arm64). "" = universal/unknown. */
+    public static String installedVariant(String nativeLibDir) {
+        if (nativeLibDir == null) return "";
+        String d = nativeLibDir.toLowerCase(Locale.ROOT);
+        if (d.endsWith("arm64-v8a") || d.endsWith("/arm64")) return "arm64-v8a";
+        if (d.endsWith("armeabi-v7a") || d.endsWith("/arm")) return "armeabi-v7a";
+        if (d.endsWith("x86_64")) return "x86_64";
+        if (d.endsWith("/x86")) return "x86";
+        return "";
+    }
+
+    /** Same variant as installed first (owner v2.60: detect
+     *  which version/ABI is installed and update that one),
+     *  then device ABIs in order, then universal. */
+    public static Asset selectAssetForInstalled(Release r,
+            String installedAbi, String[] deviceAbis) {
+        if (installedAbi != null && !installedAbi.isEmpty()) {
+            Asset a = selectAsset(r, installedAbi);
+            // selectAsset falls back to universal; accept only
+            // exact installed-ABI hit here.
+            if (a != null && abiToken(a.name.toLowerCase(Locale.ROOT),
+                    installedAbi.toLowerCase(Locale.ROOT))) return a;
+        }
+        if (deviceAbis != null) {
+            for (String abi : deviceAbis) {
+                Asset a = selectAsset(r, abi);
+                if (a != null && abiToken(a.name.toLowerCase(Locale.ROOT),
+                        abi.toLowerCase(Locale.ROOT))) return a;
+            }
+        }
+        return selectAsset(r, "");
+    }
+
+    /** Token match so x86 never matches an x86_64 asset;
+     *  mixed separators (-arm64-v8a_) match too (audit v2.62). */
     static boolean abiToken(String name, String abi) {
-        for (String tok : name.split("[^a-z0-9_]+"))
-            if (tok.equals(abi)) return true;
-        return name.contains("-" + abi + "-")
-                || name.contains("-" + abi + ".")
-                || name.contains("_" + abi + "_")
-                || name.contains("_" + abi + ".");
+        if (name == null || abi == null || abi.isEmpty())
+            return false;
+        return java.util.regex.Pattern.compile(
+                "(?<![a-z0-9])" + java.util.regex.Pattern.quote(abi)
+                        + "(?![a-z0-9]|_64(?![a-z0-9]))")
+                .matcher(name).find();
     }
 
     /** Expected SHA-256 hex from asset digest or SHA256SUMS content. */
@@ -306,6 +356,34 @@ public final class Updater {
     public static boolean verifySha256(File f, String expectedHex) throws Exception {
         if (expectedHex == null || expectedHex.isEmpty()) return false;
         return sha256Hex(f).equalsIgnoreCase(expectedHex.trim());
+    }
+
+    /** SHA-256 hex of a signing certificate (DER bytes). */
+    public static String certSha256Hex(byte[] certDer) throws Exception {
+        if (certDer == null || certDer.length == 0) return "";
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        StringBuilder sb = new StringBuilder();
+        for (byte b : md.digest(certDer))
+            sb.append(String.format("%02x", b & 0xff));
+        return sb.toString();
+    }
+
+    /** Update may install only over the same signer (owner:
+     *  same signature, no uninstall/reinstall). Empty = reject. */
+    public static boolean sameSigner(String installedCertHex,
+                                     String archiveCertHex) {
+        return installedCertHex != null && archiveCertHex != null
+                && !installedCertHex.isEmpty()
+                && installedCertHex.equalsIgnoreCase(
+                        archiveCertHex.trim());
+    }
+
+    /** Archive must be this package and strictly newer. */
+    public static boolean archiveAcceptable(String ownPackage,
+            String archivePackage, long installedVersionCode,
+            long archiveVersionCode) {
+        return ownPackage != null && ownPackage.equals(archivePackage)
+                && archiveVersionCode > installedVersionCode;
     }
 
     /** Own package bypasses TUN: ride the live session SOCKS
@@ -416,14 +494,20 @@ public final class Updater {
         java.util.Map<String,String> headers =
                 new java.util.LinkedHashMap<>();
         headers.put("User-Agent", "IcyNG-Updater");
-        String tag;
-        if (includePrerelease) {
+        String tag = "";
+        {
+            // Version order, not publish order (owner): read the
+            // feed and pick the highest version tag in both
+            // modes; /releases/latest is by creation date and
+            // an older version published later would win.
             Health.SocksHttpResponse r = fetchMaybeSocks(atomUrl(),
                     headers, timeoutMs, 2 * 1024 * 1024);
-            if (r.status != 200) throw new Exception(
-                    "GitHub HTTP " + r.status);
-            tag = tagFromAtom(new String(r.body, "UTF-8"));
-        } else {
+            if (r.status == 200) {
+                tag = tagFromAtom(new String(r.body, "UTF-8"),
+                        includePrerelease);
+            }
+        }
+        if (tag.isEmpty() && !includePrerelease) {
             Health.SocksHttpResponse r = fetchMaybeSocks(latestUrl(),
                     headers, timeoutMs, 64 * 1024);
             if (r.status >= 300 && r.status < 400) {
@@ -569,6 +653,9 @@ public final class Updater {
                 throw new Exception(cancelled[0] ? "cancelled"
                         : tooLarge[0] ? "download too large"
                         : "download stopped");
+            } catch (Exception e) {
+                tmp.delete(); // no .part leak (audit v2.62)
+                throw e;
             }
             String next = githubRedirect(cur, head.status,
                     head.header("location"));

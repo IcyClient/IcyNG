@@ -82,7 +82,9 @@ public class V225Test {
         ae.params.put("scanMode","thorough");
         String args=String.join(" ",AetherEngine.buildArgs(ae,"/n","/s"));
         check("aether-alias-ip", args.contains("--ip v4"));
-        check("aether-alias-scan", args.contains("--scan thorough"));
+        check("aether-alias-scan-normal-none", !args.contains("--scan"));
+        ae.manualScan=true;
+        check("aether-alias-scan-manual", String.join(" ",AetherEngine.buildArgs(ae,"/n","/s")).contains("--scan thorough"));
         Profile aeDash=prof("aether","",0);
         aeDash.params.put("ipVersion","-evil");
         check("aether-alias-dash-rejected", "unsupported:aether-param".equals(aeDash.connectability()));

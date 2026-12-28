@@ -232,7 +232,7 @@ public class Subscription {
 
     // ------------------------------------------------------------ user edit
 
-    public static final String DEFAULT_USER_AGENT = "IcyNG/2.57";
+    public static final String DEFAULT_USER_AGENT = "IcyNG/2.62";
 
     /** Request headers for fetching: default/custom UA plus user
      *  headers. CRLF/header-injection and hop-by-hop headers are

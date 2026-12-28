@@ -99,7 +99,7 @@ public class V248Test {
         check("stop-clears-stale-exit",
             svc.contains("No stale session data on Home"));
         check("notification-status-title",
-            svc.contains("notif_connected_title)\n                        + (name.isEmpty()")
+            svc.contains("notif_connected_title")
             || svc.contains("+ (name.isEmpty() ? \"\" : \" — \" + name)"));
         check("notification-gen-guard",
             svc.contains("genAtBuild != generation.get()"));

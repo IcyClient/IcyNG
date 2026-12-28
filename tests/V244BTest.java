@@ -156,8 +156,8 @@ public class V244BTest {
         ef.exitNode="";
         check("exit-empty-is-freedom",
             !AetherEditor.validate(ef).contains("exit-node")
-            && "freedom".equals(AetherEditor.toProfile(ef,null)
-                .param("exit_node")));
+            && !AetherEditor.toProfile(ef,null).params
+                .containsKey("exit_node"));
 
         // 5) Subscription DNS rebinding gate.
         check("rebind-public-ok", Subscription.resolvedAddressesAllowed(

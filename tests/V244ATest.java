@@ -118,7 +118,7 @@ public class V244ATest {
                 ==Health.WatchdogAction.RESTART);
         check("watchdog-core-dead-noauto-stop",
             Health.watchdogAction(false,false,1,false)
-                ==Health.WatchdogAction.RESTART);
+                ==Health.WatchdogAction.STOP_ERROR);
         check("watchdog-socks-miss-1-2-wait",
             Health.watchdogAction(true,false,2,true)
                 ==Health.WatchdogAction.NONE);

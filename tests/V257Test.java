@@ -87,7 +87,7 @@ public class V257Test {
             && mr.profiles.get(0).id.equals(owned.id)
             && mr.removed == 0);
         check("ua-current-version",
-            Subscription.DEFAULT_USER_AGENT.equals("IcyNG/2.57"));
+            Subscription.DEFAULT_USER_AGENT.equals("IcyNG/2.62"));
 
         // Updater pre-release ordering + atom max + asset tag.
         check("beta10-after-beta2",
@@ -114,7 +114,7 @@ public class V257Test {
             assets.size() == 1
             && assets.get(0).name.equals("IcyNG-v2.57.apk"));
         check("update-dialog-no-fake-size",
-            main.contains("asset.size > 0"));
+            main.contains("update_verify_note"));
         check("assets-http-error-honest",
             read("Updater.java").contains(
                 "assets.status != 200"));
@@ -185,8 +185,10 @@ public class V257Test {
         check("never-auto-disconnect",
             Health.decide(1000, 0, true)
                 == Health.Decision.RECONNECT_SAME
+            && Health.watchdogAction(false, false, 9, true)
+                == Health.WatchdogAction.RESTART
             && Health.watchdogAction(false, false, 9, false)
-                == Health.WatchdogAction.RESTART);
+                == Health.WatchdogAction.STOP_ERROR);
         check("scan-probe-fast",
             AetherEngine.ScanSession.PROBE_INTERVAL_MS == 25
             && AetherEngine.ScanSession.backoffMs(9) <= 200);

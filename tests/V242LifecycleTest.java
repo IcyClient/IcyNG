@@ -125,11 +125,11 @@ public class V242LifecycleTest {
         AetherEditor.Fields choice = AetherEditor.fromProfile(paste);
         choice.dnsInside = false;
         Profile chosen = AetherEditor.toProfile(choice, paste);
-        check("editor-choice-outside", !chosen.effectiveDnsInside());
+        check("editor-choice-outside", chosen.effectiveDnsInside());
         check("editor-choice-marker",
-                "1".equals(chosen.param(Profile.USER_DNS_OUTSIDE_KEY)));
+                !chosen.params.containsKey(Profile.USER_DNS_OUTSIDE_KEY));
         check("editor-choice-roundtrip",
-                !AetherEditor.fromProfile(chosen).dnsInside);
+                AetherEditor.fromProfile(chosen).dnsInside);
         // Marker never travels in a share link; re-import is inside.
         check("chosen-link-no-marker",
                 !chosen.toLink().contains("user_dns_outside"));

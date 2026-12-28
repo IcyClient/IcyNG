@@ -68,6 +68,7 @@
     <string name="route_settings">تنظیمات مسیر</string>
     <string name="iran_bypass">عبور مستقیم ایران</string>
     <string name="block_ads">مسدود تبلیغات</string>
+    <string name="block_adult">مسدودسازی سایت‌های +18</string>
     <string name="ipv6_route">IPv6 داخل تونل</string>
     <string name="toggle_on_next">روشن شد — از اتصال بعدی اعمال می‌شود</string>
     <string name="toggle_off_next">خاموش شد — از اتصال بعدی اعمال می‌شود</string>
@@ -92,7 +93,7 @@
     <string name="notif_channel">IcyNG VPN</string>
     <string name="notif_proxy">Proxy</string>
     <string name="notif_direct">Direct</string>
-    <string name="notif_stop">قطع</string>
+    <string name="notif_stop">Disconnect</string>
 
     <string name="log_invalid_config">کانفیگ نامعتبر</string>
     <string name="log_tun_failed">TUN ساخته نشد (مجوز VPN؟)</string>
@@ -113,9 +114,9 @@
     <string name="widget_error">خطا</string>
     <string name="widget_no_server">ایستگاهی انتخاب نشده</string>
     <string name="widget_speed">دانلود %1$s  آپلود %2$s</string>
-    <string name="notif_restart">ری‌استارت</string>
-    <string name="notif_connected_title">IcyNG — متصل</string>
-    <string name="notif_connecting_title">IcyNG — در حال تلاش برای اتصال…</string>
+    <string name="notif_restart">Restart</string>
+    <string name="notif_connected_title">IcyNG — Connected</string>
+    <string name="notif_connecting_title">IcyNG — Connecting…</string>
     <string name="notif_line_server">سرور: %1$s</string>
     <string name="notif_line_speed">دانلود %1$s   آپلود %2$s</string>
     <string name="notif_line_session">جلسه: %1$s • دانلود %2$s • آپلود %3$s</string>
@@ -187,7 +188,9 @@
     <string name="update_disabled">بررسی آپدیت خاموش است: اول مخزن گیت‌هاب را تنظیم کن.</string>
     <string name="update_up_to_date">همین حالا آخرین نسخه است (%1$s)</string>
     <string name="update_available">آپدیت موجود است: %1$s</string>
-    <string name="update_download">باز کردن صفحهٔ دانلود</string>
+    <string name="update_download">دانلود و نصب</string>
+    <string name="update_downloading">در حال دانلود به‌روزرسانی…</string>
+    <string name="update_verify_note">SHA-256 و امضا قبل از نصب داخل برنامه بررسی می‌شود.</string>
     <string name="update_verify_failed">اعتبارسنجی آپدیت ناموفق بود (هش یا امضا). نصب نمی‌شود.</string>
     <string name="update_error">بررسی آپدیت ناموفق بود: %1$s</string>
 
@@ -365,7 +368,6 @@
     <string name="firstrun_body">1) اشتراک یا کانفیگ را در سرورها اضافه کنید.\n2) یک سرور انتخاب کنید.\n3) در خانه دکمه بزرگ اتصال را بزنید.\n\nگزینه‌های پیشرفته در تنظیمات‌اند و برای اتصال لازم نیستند.</string>
     <string name="firstrun_start">افزودن سرور</string>
     <string name="firstrun_later">بعداً</string>
-    <string name="log_flap_guard">اتصال مدام قطع می‌شد، پس به‌جای وصل‌شدنِ چرخه‌ای متوقف شد. سرور را بررسی کن و دوباره «اتصال» را بزن.</string>
 
     <string name="chain_first_hop">هاپ اول برای کانفیگ من: %1$s</string>
     <string name="chain_first_hop_desc">کانفیگ انتخاب‌شده از طریق این گام اول وصل می‌شود.</string>
@@ -391,7 +393,7 @@
     <string name="ae_fragment">تکه‌تکه‌سازی (Fragment)</string>
     <string name="ae_fragment_desc">تکه‌تکه کردن ClientHello؛ فقط با HTTP/2 کار می‌کند.</string>
     <string name="ae_scan">حالت اسکن</string>
-    <string name="ae_scan_desc">Turbo سریع‌ترین است؛ حالت‌های بالاتر کامل‌تر ولی کندتر اسکن می‌کنند.</string>
+    <string name="ae_scan_desc">Off یعنی بدون اسکن (پیش‌فرض). Turbo سریع‌ترین است؛ حالت‌های بالاتر کامل‌تر ولی کندتر اسکن می‌کنند.</string>
     <string name="ae_obfuscation">مبهم‌سازی (Obfuscation)</string>
     <string name="ae_obfuscation_desc">Automatic یعنی پیش‌فرض موتور؛ بقیه شدت مبهم‌سازی ترافیک‌اند.</string>
     <string name="ae_fingerprint">اثر انگشت TLS</string>
@@ -419,7 +421,7 @@
     <string name="ae_ip_version_desc">IPv4+IPv6 هر دو را امتحان می‌کند.</string>
     <string name="ae_other_settings">تنظیمات دیگر</string>
     <string name="ae_scan_endpoint">اسکن اندپوینت</string>
-    <string name="ae_scan_endpoint_desc">endpointهای WARP اسکن و بهترین در Address/Port نوشته می‌شود.</string>
+    <string name="ae_scan_endpoint_desc">endpointهای WARP اسکن و اولین endpoint سالم در Address/Port نوشته می‌شود.</string>
     <string name="ae_get_warp_keys">گرفتن کلید تازه WARP</string>
     <string name="ae_get_warp_keys_desc">کلید تازه ساخته می‌شود؛ ثبت دستگاه WARP خودکار انجام نمی‌شود.</string>
     <string name="ae_preview">دستور Aether</string>
@@ -464,7 +466,7 @@
     <string name="stat_upload">آپلود</string>
     <string name="stat_traffic">ترافیک</string>
     <string name="stat_exit">IP خروجی</string>
-    <string name="perapp_title">پروکسی هر برنامه</string>
+    <string name="perapp_title">برنامه‌ها و مسیریابی</string>
     <string name="perapp_desc">مشخص کنید کدام برنامه‌ها از VPN استفاده کنند. از اتصال بعدی اعمال می‌شود.</string>
     <string name="perapp_enable">فعال‌کردن پروکسی هر برنامه</string>
     <string name="perapp_mode_allow">فقط برنامه‌های انتخاب‌شده از VPN استفاده کنند</string>
@@ -675,7 +677,7 @@
     <string name="ae_err_nat64">NAT64 معتبر نیست. off، کشورهایی مثل NL,GB یا پیشوند IPv6 ‎/96 بگذار.</string>
     <string name="ae_err_hop">Outer/Inner hop باید ip:port باشند و دو hop باید متفاوت باشند.</string>
     <string name="telegram_channel">کانال تلگرام</string>
-    <string name="tab_perapp">برنامه‌ها</string>
+    <string name="tab_perapp">برنامه‌ها و مسیریابی</string>
     <string name="perapp_installed">برنامه‌های نصبی</string>
     <string name="perapp_system">برنامه‌های سیستمی</string>
     <string name="site_title">لینک سایت‌ها</string>
@@ -691,6 +693,7 @@
     <string name="site_delete">حذف</string>
     <string name="allow_insecure_toggle">allowInsecure (ناامن: رد بررسی گواهی)</string>
     <string name="notif_speed">نمایش سرعت در نوتیفیکیشن</string>
+    <string name="notif_perm_settings">اجازه نوتیفیکیشن (تنظیمات سیستم)</string>
     <string name="set_delete_confirm">تأیید حذف کانفیگ</string>
     <string name="set_two_column">چیدمان دو ستونه سرورها</string>
     <string name="set_all_group">تب گروه همه</string>
@@ -725,7 +728,6 @@
     <string name="set_conn_info_url">آدرس اطلاعات اتصال فعلی</string>
     <string name="set_auto_delete">حذف خودکار کانفیگ نامعتبر</string>
     <string name="set_auto_sort">مرتب‌سازی خودکار با پینگ</string>
-    <string name="set_root_note">حالت روت / اشتراک به دستگاه‌های تدرینگ نیازمند روت است و بدون روت در دسترس نیست. اشتراک LAN زیر بدون روت کار می‌کند.</string>
     <string name="set_hev_note">TUN توسط هسته مدیریت می‌شود (Hev TUN جدا نیست)؛ MTU و تایم‌اوت روی TUN هسته اعمال می‌شود.</string>
     <string name="set_mode_help">حالت: VPN همه برنامه‌ها را عبور می‌دهد؛ فقط‌پروکسی فقط SOCKS/HTTP محلی می‌دهد.</string>
     <string name="set_port_hopping">بازه Port hopping (ثانیه، Hysteria2)</string>
@@ -801,4 +803,16 @@
     <string name="share_json">اشتراک با JSON</string>
     <string name="free_add_all_confirm">%1$s کانفیگ سالم اضافه شود؟ %2$s کانفیگ ناامن یا غیرقابل استفاده رد می‌شود. کانفیگ‌های رایگان از منابع نامطمئن‌اند.</string>
     <string name="asset_busy_disconnect">اول قطع کن: هنگام اجرای VPN این تغییر ممکن نیست</string>
+    <string name="help_conn_title">اتصال‌ها و پروتکل‌ها</string>
+    <string name="help_conn_body">‏VLESS/VMess/Trojan/Shadowsocks/SOCKS/HTTP/Hysteria2/WireGuard/MASQUE روی هسته Xray، ‏TUIC/Naive/AnyTLS/ShadowTLS روی sing-box و Aether/Psiphon روی موتور خودش اجرا می‌شود. روی کانفیگ بزن تا انتخاب شود؛ حین اتصال روی کانفیگ دیگر بزن تا عوض شود. پینگ تست واقعی تأخیر TCP است؛ کانفیگ بدون پینگ معمولاً وصل نمی‌شود. IP خروجی و شهر و کشور در صفحه اصلی خروجی واقعی بعد از اتصال است. سایت‌ها و برنامه‌های ایرانی به‌صورت پیش‌فرض مستقیم می‌روند (تنظیمات). اگر کانفیگ قطع شود برنامه همان کانفیگ را تا وصل شدن یا قطع کردن شما دوباره تلاش می‌کند.</string>
+    <string name="help_aetherproto_title">پروتکل‌های اتر</string>
+    <string name="help_aetherproto_body">‏MASQUE (HTTP/3، پیش‌فرض)، WireGuard، ‏WARP-in-WARP (gool-classic)، ‏MASQUE-in-MASQUE (mim) و WireGuard-over-MASQUE (gool) در ویرایشگر اتر هستند، با حالت اسکن، obfuscation، ‏finalMask، ‏dialMode و نسخه IP (IPv4+IPv6). اسکن اندپوینت فقط دستی است: ویرایشگر را باز کن و «اسکن اندپوینت» را بزن؛ اولین اندپوینت سالم استفاده و در تغییر شبکه حفظ می‌شود. اتصال عادی خودش اسکن نمی‌کند. کشور Handshake فقط وقتی Handshake روشن است و کشور Psiphon فقط وقتی Psiphon روشن است دیده می‌شود (WARP به Psiphon، ‏Psiphon به WARP یا فقط Psiphon). «دریافت کلید WARP جدید» کلید واقعی می‌گیرد و ذخیره می‌کند.</string>
+    <string name="help_free_title">کانفیگ رایگان، MITM و Serverless</string>
+    <string name="help_free_body">کانفیگ‌های رایگان از منبع عمومی انتخاب‌شده گرفته می‌شوند و هرگز خودکار اضافه نمی‌شوند: پینگ را دانه‌دانه تست کن و هر کدام را خواستی اضافه کن. ‏MITM-DomainFronting به گواهی شخصی خودت نیاز دارد که در برنامه ساخته (فایل‌های دارایی) و توسط خودت در اندروید نصب می‌شود؛ بدون آن بخش مسدود می‌ماند. ‏Serverless-for-Iran از اشتراک رسمی خودش استفاده می‌کند و آنجا پینگ ملاک نیست. هر سه بخش در سرورها جمع‌شونده‌اند.</string>
+    <string name="help_sub_title">اشتراک‌ها</string>
+    <string name="help_sub_body">اشتراک را با نام و لینک اضافه کن؛ فیلد لینک اول خالی است. بعداً نام/لینک را ویرایش کن، با لینک یا QR به اشتراک بگذار، دستی یا خودکار بروزرسانی کن. بروزرسانی پینگ‌های قدیمی را پاک می‌کند تا دوباره تست بزنی. هر اشتراک جدا و با تست پینگ خودش است، در صفحه جدا از سرورها.</string>
+    <string name="help_settings_title">تنظیمات، ویجت و بروزرسانی</string>
+    <string name="help_settings_body">تنظیمات دسته‌بندی شده‌اند: اتصال (DNS، ‏MTU، پورت‌ها، اشتراک LAN)، مسیریابی (هر برنامه، قوانین سفارشی، عبور ایران)، ظاهر (8 تم، رنگ پویا، زبان، فونت)، پشتیبان و فایل‌های دارایی. تغییر تنظیم اتصال، کانفیگ زنده را خودکار دوباره وصل می‌کند. ویجت وصل/قطع می‌کند و وضعیت، سرور و سرعت را نشان می‌دهد. تب بروزرسانی گیت‌هاب را چک می‌کند (مخزن ثابت)، با «بررسی pre-release» برای آپدیت‌های کوچک؛ برنامه همان ABI نصب‌شده را انتخاب می‌کند (arm64 می‌ماند arm64 و armeabi می‌ماند armeabi) و نسخه و ABI فعلی را قبل از دانلود نشان می‌دهد.</string>
+    <string name="help_privacy_title">حریم خصوصی و امنیت</string>
+    <string name="help_privacy_body">کانفیگ‌ها و اشتراک‌ها رمزگذاری‌شده روی دستگاه ذخیره می‌شوند و برنامه آن‌ها را هیچ‌جا نمی‌فرستد. ‏allowInsecure پیش‌فرض خاموش است؛ فقط برای سروری که اعتماد داری روشنش کن. هیچ کانفیگ، کلید یا لینک اشتراکی در لاگ و گزارش نمی‌آید. برای محافظت هنگام قطع، Always-on VPN اندروید و «مسدود کردن اتصال بدون VPN» را روشن کن.</string>
 </resources>

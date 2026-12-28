@@ -98,7 +98,7 @@ public final class StoreData {
             "fontSize", "language", "launcherIcon", "notifSpeed",
             "twoColumn", "serverGroupMode", "allGroupTab", "autoSort",
             "autoDeleteInvalid", "deleteConfirm", "favoriteIds",
-            "firstRunGuideSeen", "iranBypass", "blockAds", "blockQuic",
+            "firstRunGuideSeen", "iranBypass", "blockAds", "blockAdult", "blockQuic",
             "lanBypass", "ipv6", "preferIpv6", "mtu", "sniffing",
             "sniffingRouteOnly", "domainStrategy", "fakeDns", "localDns",
             "dnsParallel", "dnsServeStale", "localProxy", "socksUdp",

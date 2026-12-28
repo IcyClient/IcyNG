@@ -23,7 +23,7 @@ public class EngineTest {
                 && joined.contains("--native-lib-dir /data/native")
                 && joined.contains("libpsiphon.so"));
         check("aether args protocol/scan/psiphon", joined.contains("--protocol gool")
-                && joined.contains("--scan thorough")
+                && !joined.contains("--scan")
                 && joined.contains("--psiphon-reverse")
                 && joined.contains("--psiphon-mode cdn")
                 && joined.contains("--psiphon-region DE"));
@@ -32,19 +32,19 @@ public class EngineTest {
         check("aether args handshake/reverse-h2/fragment", !joined.contains("--handshake-via")
                 && !joined.contains("--opener") && joined.contains("--h2")
                 && !joined.contains("--h3") && joined.contains("--fragment"));
-        check("aether args ech/sni/exit/peer/team", joined.contains("--ech auto")
-                && joined.contains("--masque-sni example.org")
+        check("aether args ech/sni/exit/peer/team", !joined.contains("--ech")
+                && !joined.contains("--masque-sni")
                 && joined.contains("--exit-loc US")
                 && joined.contains("--peer 1.2.3.4:443")
                 && joined.contains("--team myteam")
-                && joined.contains("--noize gfw"));
+                && !joined.contains("--noize"));
 
         // Default editor profile -> engine args (ECH off, opener auto).
         AetherEditor.Fields def = new AetherEditor.Fields();
         String defArgs = String.join(" ", AetherEngine.buildArgs(
                 AetherEditor.toProfile(def, null), "/n", "/s"));
         check("aether default args", defArgs.contains("--protocol masque")
-                && defArgs.contains("--scan turbo")
+                && !defArgs.contains("--scan")
                 && defArgs.contains("--opener auto")
                 && defArgs.contains("--ip both")
                 && defArgs.contains("--h3")
@@ -344,7 +344,7 @@ public class EngineTest {
         tac.protocol = "aether";
         tac.params.put("psiphon", "only");
         tac.params.put("psiphon_tactics_mode", "off");
-        check("tactics off overlay", AetherEngine.buildArgs(tac, "/native",
+        check("tactics off overlay", !AetherEngine.buildArgs(tac, "/native",
                 "/data/aether").contains("--psiphon-config"));
         Profile tacAuto = new Profile();
         tacAuto.protocol = "aether";

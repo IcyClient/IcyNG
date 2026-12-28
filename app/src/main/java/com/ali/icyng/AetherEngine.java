@@ -91,7 +91,9 @@ public final class AetherEngine {
         return psi.equals("reverse");
     }
     public static boolean handshakePsiphon(Profile p) {
-        return truthy(p.paramAny("handshake_psiphon", "handshakePsiphon"));
+        // PattNG: handshake_via=<CC> only.
+        return !p.paramAny("handshake_via", "handshakeVia",
+                "handshake-via").trim().isEmpty();
     }
     static boolean overMasque(String proto) {
         return proto.equals("masque") || proto.equals("mim")
@@ -508,7 +510,12 @@ public final class AetherEngine {
             addOpt(args, "--ip", p.paramAny("ip", "ipFamily",
                     "ipVersion", "ip_version"));
             addOpt(args, "--dns", p.param("dns"));
-            addOpt(args, "--scan", p.paramAny("scan", "scanMode"));
+            // Normal connect NEVER gets --scan (owner v2.58):
+            // only an explicit manual scan may pass it, even
+            // with a saved endpoint / scan=turbo profile.
+            if (p.manualScan && !"off".equalsIgnoreCase(
+                    p.paramAny("scan", "scanMode").trim()))
+                addOpt(args, "--scan", p.paramAny("scan", "scanMode"));
             // Consent flags apply in Psiphon-only too; the early
             // return used to drop them (audit v2.32).
             if (truthy(p.param("user_allow_insecure"))
@@ -533,19 +540,18 @@ public final class AetherEngine {
         addOpt(args, "--api-address", p.paramAny("api_address", "apiAddress", "api-address"));
         addOpt(args, "--api-sni", p.paramAny("api_sni", "apiSni", "api-sni"));
         addOpt(args, "--api-host", p.paramAny("api_host", "apiHost", "api-host"));
-        addOpt(args, "--scan", p.paramAny("scan", "scanMode"));
+        // Normal connect NEVER gets --scan (owner v2.58):
+            // only an explicit manual scan may pass it, even
+            // with a saved endpoint / scan=turbo profile.
+            if (p.manualScan && !"off".equalsIgnoreCase(
+                    p.paramAny("scan", "scanMode").trim()))
+                addOpt(args, "--scan", p.paramAny("scan", "scanMode"));
         // Owner 2026-12-28 (v2.56): the previous endpoint is
         // preserved across internet changes; scanning is manual
         // only. Never let the engine auto-rescan or silently
         // replace the endpoint (quick-reconnect did exactly
         // that when the cached gateway stopped working).
         args.add("--no-quick-reconnect");
-        String obf = p.paramAny("obfuscation", "noize", "noise")
-                .toLowerCase(Locale.ROOT);
-        // "automatic" = engine default: omit --noize (not a CLI value).
-        if (!obf.isEmpty() && !obf.equals("automatic") && !obf.equals("auto")) {
-            addOpt(args, "--noize", obf);
-        }
         boolean om = overMasque(proto);
         // Endpoint: two-hop protocols take outer/inner hops, the rest
         // one peer (editor Address/Port or scanned endpoint). Empty =
@@ -593,34 +599,12 @@ public final class AetherEngine {
         addOpt(args, "--team", p.param("team"));
         // Handshake through Psiphon: independent switch + country.
         // The manual handshake-via field (CC|url) is the fallback.
-        String handshakeVia = "";
-        if (om && handshakePsiphon(p)) {
-            handshakeVia = p.paramAny("handshake_region",
-                    "handshakeRegion");
-            if (handshakeVia.isEmpty()) {
-                // Legacy link: region was shared with Psiphon.
-                handshakeVia = p.paramAny("psiphon_region",
-                        "psiphonRegion", "region");
-            }
-        }
-        if (handshakeVia.isEmpty() && om) {
-            handshakeVia = p.paramAny("handshake_via", "handshakeVia",
-                    "handshake-via");
-        }
+        String handshakeVia = om ? p.paramAny("handshake_via",
+                "handshakeVia", "handshake-via") : "";
         if (!reverseCarrier(p)) addOpt(args, "--handshake-via", handshakeVia);
         if (om && !reverseCarrier(p)
                 && !p.param("opener").equalsIgnoreCase("off")) {
             addOpt(args, "--opener", p.param("opener"));
-        }
-        if (om) {
-            String sni = p.paramAny("masque_sni", "masqueSni",
-                    "masque-sni", "sni");
-            if (!sni.equalsIgnoreCase("auto")) {
-                addOpt(args, "--masque-sni", sni);
-            }
-            if (!p.param("ech").equalsIgnoreCase("off")) {
-                addOpt(args, "--ech", p.param("ech"));
-            }
         }
         addOpt(args, "--dns", p.param("dns"));
         addOpt(args, "--upstream", p.param("upstream"));
@@ -649,7 +633,7 @@ public final class AetherEngine {
         // Fragment is HTTP/2-only; never combine it with the
         // handshake HTTP/3 path.
         boolean explicitH3 = http.equals("h3");
-        if (om && !handshakePsiphon(p) && !explicitH3
+        if (om && !(handshakePsiphon(p) && !reverseCarrier(p)) && !explicitH3
                 && (truthy(p.param("fragment"))
                 || truthy(p.param("frag")))) {
             args.add("--fragment");
@@ -696,11 +680,8 @@ public final class AetherEngine {
      *  JSON is set), on = overlay file, off = explicit empty overlay
      *  so no stored tactics ride along. */
     private static void addPsiphonConfig(List<String> args, Profile p, String stateDir) {
-        String mode = p.paramAny("psiphon_tactics_mode", "tactics_mode")
-                .toLowerCase(Locale.ROOT);
         String tactics = p.paramAny("psiphon_tactics", "psiphonTactics", "psiphon_config");
-        boolean use = mode.equals("off") || mode.equals("on")
-                || !tactics.trim().isEmpty();
+        boolean use = !tactics.trim().isEmpty();
         if (use && stateDir != null && !stateDir.isEmpty()) {
             args.add("--psiphon-config");
             args.add(new File(stateDir, "psiphon-tactics.json").getAbsolutePath());
@@ -739,6 +720,10 @@ public final class AetherEngine {
             addOpt(args, "--api-sni", apiSource.paramAny("api_sni", "apiSni"));
             addOpt(args, "--api-host", apiSource.paramAny("api_host", "apiHost"));
             if (truthy(apiSource.param("fragment"))) args.add("--fragment");
+            addOpt(args, "--fingerprint", apiSource.param("fingerprint"));
+            addOpt(args, "--exit-loc", apiSource.paramAny("exit_loc", "exitLoc"));
+            addOpt(args, "--final-mask", apiSource.paramAny("finalMask", "finalmask"));
+            addOpt(args, "--dial-mode", apiSource.paramAny("dialMode", "dial_mode"));
             if (!apiSource.param("ech").equalsIgnoreCase("off")) {
                 addOpt(args, "--ech", apiSource.param("ech"));
             }
@@ -835,22 +820,18 @@ public final class AetherEngine {
         }
     }
     /** Cancel a running scan from outside its sheet (activity
-     *  destroy / sheet close) so it never orphans. The claim is
-     *  released as soon as the engine has really stopped (ports
-     *  verified free by stop()), so a new scan/connect can start
-     *  immediately instead of waiting for the scan thread's late
-     *  cleanup; the cancelled session records no late result. */
+     *  destroy / sheet close) so it never orphans. Only flag +
+     *  engine stop here; the scan thread's finally releases
+     *  the claim, so no new scan/connect races it. */
     public static void cancelActiveScan() {
         ScanSession s = activeScanSession;
         AetherEngine e = activeScanEngine;
         if (s != null) s.cancel();
-        if (e == null) {
-            if (s != null) releaseScanClaim(s);
-            return;
-        }
+        if (e == null) return;
+        // Claim stays with the scan thread; its finally
+        // releases it (audit v2.62 race).
         new Thread(() -> {
             try { e.stop(); } catch (Exception ignored) {}
-            if (s != null) releaseScanClaim(s);
         }, "aether-scan-cancel").start();
     }
 
@@ -1041,14 +1022,18 @@ public final class AetherEngine {
         // (v2.57). Both hops must be fixed, else manual scan.
         if (proto.equals("gool-classic") || proto.equals("wiw")
                 || proto.equals("mim"))
-            return !outer.isEmpty() && !inner.isEmpty();
+            return AetherEditor.validEndpointValue(outer)
+                    && AetherEditor.validEndpointValue(inner);
         String peer = !outer.isEmpty() ? outer
                 : p.paramAny("peer", "endpoint").trim();
         if (proto.equals("gool"))
-            return !peer.isEmpty() && !inner.isEmpty();
-        if (!peer.isEmpty()) return true;
+            return AetherEditor.validEndpointValue(peer)
+                    && AetherEditor.validEndpointValue(inner);
+        if (!peer.isEmpty())
+            return AetherEditor.validEndpointValue(peer);
         return p.port > 0 && p.address != null
-                && !p.address.trim().isEmpty();
+                && AetherEditor.validEndpointValue(
+                        p.address.trim());
     }
 
     /** Connect would auto-scan (forbidden, owner): no fixed
@@ -1084,11 +1069,7 @@ public final class AetherEngine {
                     "Aether engine unavailable on this CPU (no upstream x86 build)");
         }
         stateDir.mkdirs();
-        String tacticsMode = p.paramAny("psiphon_tactics_mode", "tactics_mode")
-                .toLowerCase(Locale.ROOT);
         String tactics = p.paramAny("psiphon_tactics", "psiphonTactics", "psiphon_config");
-        if (tacticsMode.equals("off")) tactics = "{}";
-        else if (tacticsMode.equals("on") && tactics.trim().isEmpty()) tactics = "{}";
         File tacticsFile = new File(stateDir, "psiphon-tactics.json");
         if (!tactics.trim().isEmpty()) {
             byte[] tb = tactics.trim().getBytes(

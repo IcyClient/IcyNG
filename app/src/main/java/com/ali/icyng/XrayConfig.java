@@ -44,6 +44,7 @@ public class XrayConfig {
     public static class Options {
         public boolean iranBypass = true; // Iranian sites/apps direct by default (owner)
         public boolean blockAds = false;
+        public boolean blockAdult = false; // +18 sites (owner toggle)
         public boolean blockQuic = false;
         public boolean lanBypass = true;   // geoip:private -> direct (v1 behavior)
         public String dnsServer = "1.1.1.1";
@@ -239,7 +240,7 @@ public class XrayConfig {
 
     static Options shallowCopy(Options o) {
         Options c = new Options();
-        c.iranBypass = o.iranBypass; c.blockAds = o.blockAds; c.blockQuic = o.blockQuic;
+        c.iranBypass = o.iranBypass; c.blockAds = o.blockAds; c.blockAdult = o.blockAdult; c.blockQuic = o.blockQuic;
         c.lanBypass = o.lanBypass; c.dnsServer = o.dnsServer; c.dnsMode = o.dnsMode;
         c.ipv6 = o.ipv6; c.mtu = o.mtu; c.proxyOnly = o.proxyOnly;
         c.socksPort = o.socksPort; c.httpPort = o.httpPort;
@@ -525,6 +526,8 @@ public class XrayConfig {
         // outbound (validated non-plain-freedom above; frag
         // MITM/Serverless freedom keeps its mechanism).
         if (o.iranBypass) injectIranDirect(cfg);
+        // Adult prepends last so it wins over Iran-direct.
+        if (o.blockAdult) injectAdultBlock(cfg);
         injectCustomPrivateBlock(cfg, inbounds);
         injectDnsUpstreamRule(cfg);
         // Real traffic stats for custom configs too.
@@ -1374,6 +1377,68 @@ public class XrayConfig {
     }
 
     @SuppressWarnings("unchecked")
+    /** +18 block for custom configs too (owner toggle): prepend a
+     *  geosite:category-porn -> blackhole rule so it wins over the
+     *  config's own direct/proxy rules and Iran-direct. */
+    static void injectAdultBlock(java.util.Map<String, Object> cfg) {
+        Object obs = cfg.get("outbounds");
+        String blockTag = null;
+        if (obs instanceof java.util.List) {
+            for (Object ob : (java.util.List<Object>) obs) {
+                if (ob instanceof java.util.Map
+                        && "blackhole".equals(String.valueOf(
+                                ((java.util.Map<?, ?>) ob)
+                                        .get("protocol")))) {
+                    blockTag = String.valueOf(
+                            ((java.util.Map<?, ?>) ob).get("tag"));
+                    break;
+                }
+            }
+            if (blockTag == null || blockTag.isEmpty()
+                    || "null".equals(blockTag)) {
+                blockTag = "block-adult";
+                java.util.Map<String, Object> block =
+                        new java.util.LinkedHashMap<>();
+                block.put("tag", blockTag);
+                block.put("protocol", "blackhole");
+                block.put("settings", new java.util.LinkedHashMap<>());
+                ((java.util.List<Object>) obs).add(block);
+            }
+        }
+        if (blockTag == null) return;
+        Object routing = cfg.get("routing");
+        java.util.Map<String, Object> rt;
+        if (routing instanceof java.util.Map) {
+            rt = (java.util.Map<String, Object>) routing;
+        } else {
+            rt = new java.util.LinkedHashMap<>();
+            cfg.put("routing", rt);
+        }
+        Object rulesObj = rt.get("rules");
+        java.util.List<Object> rules = rulesObj instanceof java.util.List
+                ? (java.util.List<Object>) rulesObj
+                : new java.util.ArrayList<>();
+        for (Object r : rules) {
+            if (r instanceof java.util.Map
+                    && strList(((java.util.Map<?, ?>) r).get("domain"))
+                            .contains("geosite:category-porn")
+                    && blockTag.equals(String.valueOf(
+                            ((java.util.Map<?, ?>) r)
+                                    .get("outboundTag")))) {
+                rt.put("rules", rules);
+                return; // already blocked, no duplicate
+            }
+        }
+        java.util.Map<String, Object> rule =
+                new java.util.LinkedHashMap<>();
+        rule.put("type", "field");
+        rule.put("domain", java.util.Collections
+                .singletonList("geosite:category-porn"));
+        rule.put("outboundTag", blockTag);
+        rules.add(0, rule);
+        rt.put("rules", rules);
+    }
+
     static void injectIranDirect(java.util.Map<String, Object> cfg) {
         Object obs = cfg.get("outbounds");
         boolean hasDirect = false;
@@ -1733,6 +1798,7 @@ public class XrayConfig {
                 }
             }
         }
+        if (o.blockAdult) rules.add(ruleJson(Routing.presetAdultBlock(), balancer));
         if (o.blockAds) rules.add(ruleJson(Routing.presetAdsBlock(), balancer));
         // Preset direct rules are for the phone's own TUN
         // traffic only; LAN/loopback proxy clients ride the

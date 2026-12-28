@@ -794,6 +794,10 @@ public class Store {
         }
     }
     public void setLong(String k, long v) { sp.edit().putLong(k, v).apply(); }
+    public boolean setLongCommit(String k, long v) {
+        try { return sp.edit().putLong(k, v).commit(); }
+        catch (Throwable e) { return false; }
+    }
 
     /** Full engine options from settings + stored rules/pool/chain. */
     public XrayConfig.Options options() {
@@ -801,6 +805,7 @@ public class Store {
         XrayConfig.Options o = new XrayConfig.Options();
         o.iranBypass = getBool("iranBypass", true); // owner: Iranian sites/apps direct by default
         o.blockAds = getBool("blockAds", false);
+        o.blockAdult = getBool("blockAdult", false);
         o.blockQuic = getBool("blockQuic", false);
         o.lanBypass = getBool("lanBypass", true);
         o.ipv6 = getBool("ipv6", true);

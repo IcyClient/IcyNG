@@ -34,7 +34,7 @@ public final class AetherEditor {
             "curated-fronting", "legacy-android-overrides"};
     public static final String[] TRANSPORTS = {"h3", "h2"};
     public static final String[] SCAN_MODES =
-            {"turbo", "balanced", "thorough", "verified", "ironclad"};
+            {"off", "turbo", "balanced", "thorough", "verified", "ironclad"};
     public static final String[] OBFUSCATIONS =
             {"automatic", "off", "light", "firewall", "balanced", "gfw", "aggressive"};
     /** PattNG fingerprint list (labels in the editor UI). Values are
@@ -326,7 +326,7 @@ public final class AetherEditor {
         public String sni = "auto";
         public boolean ech = false; // off by default; user opt-in only
         public boolean fragment = false;
-        public String scan = "turbo";
+        public String scan = "off"; // audit: never default-scan
         public String obfuscation = "automatic";
         public String fingerprint = "firefox";
         public String opener = "auto";
@@ -420,11 +420,25 @@ public final class AetherEditor {
      */
     public static boolean applyScannedEndpoint(Fields f, String endpoint,
                                                long measuredPingMs) {
+        return applyScannedEndpoint(f, endpoint, measuredPingMs, null);
+    }
+    /** Protocol captured at scan start must still match: a
+     *  MASQUE endpoint must never land in a WG/mim profile the
+     *  user switched to mid-scan (audit v2.59). Two-hop shapes
+     *  get BOTH hops from the scan (inner kept if already set)
+     *  or connect deadlocks on NO_ENDPOINT_SAVED forever. */
+    public static boolean applyScannedEndpoint(Fields f, String endpoint,
+                                               long measuredPingMs,
+                                               String scanProtocol) {
         if (f == null || measuredPingMs <= 0) return false;
+        if (scanProtocol != null && !norm(scanProtocol).equals(norm(f.protocol)))
+            return false;
         String[] hp = splitScannedEndpoint(endpoint);
         if (hp == null) return false;
         if (scannedEndpointIsOuterHop(f.protocol)) {
             f.outerHop = endpoint.trim();
+            if (f.innerHop == null || f.innerHop.trim().isEmpty())
+                f.innerHop = endpoint.trim();
         } else {
             f.address = hp[0];
             f.port = Integer.parseInt(hp[1]);
@@ -470,7 +484,7 @@ public final class AetherEditor {
         String frag = norm(first(q, "fragment", "frag"));
         f.fragment = frag.equals("1") || frag.equals("true") || frag.equals("yes");
         String scan = norm(q.remove("scan"));
-        f.scan = scan.isEmpty() ? "turbo" : scan;
+        f.scan = scan.isEmpty() ? "off" : scan;
         String obf = norm(first(q, "obfuscation", "noize", "noise"));
         f.obfuscation = obf.isEmpty() ? "automatic" : obf;
         String fp = norm(q.remove("fingerprint"));
@@ -536,6 +550,8 @@ public final class AetherEditor {
         f.dnsInside = p.effectiveDnsInside();
         f.targetStrategy = first(q, "target_strategy", "targetStrategy");
         f.decoySni = first(q, "decoy_sni", "decoySni");
+        if (f.decoySni.isEmpty() && f.dialMode.startsWith("Decoy222.auto."))
+            f.decoySni = f.dialMode.substring("Decoy222.auto.".length());
         f.psiphonTactics = first(q, "psiphon_tactics", "psiphonTactics", "psiphon_config");
         f.psiphonCdnIps = first(q, "psiphon_cdn_ips", "cdnIps", "psiphon-cdn-ips");
         f.psiphonCdnSni = first(q, "psiphon_cdn_sni", "cdnSni", "psiphon-cdn-sni");
@@ -681,7 +697,7 @@ public final class AetherEditor {
         // Port 0 = empty field = scan for an endpoint; only a
         // negative (unparsable) or out-of-range port is an error.
         if (f.port < 0 || f.port > 65535) e.add("port");
-        if (!validCountry(f.exitCountry)) e.add("exit-country");
+        if (!f.exitCountry.trim().isEmpty() && !f.exitCountry.trim().matches("[A-Za-z]{2}")) e.add("exit-country");
         if (!validCountry(f.psiphonRegion)) e.add("psiphon-region");
         if (!f.psiphonRegion.isEmpty() && f.psiphon.equals("off")) {
             e.add("psiphon-region-off");
@@ -707,6 +723,13 @@ public final class AetherEditor {
         return e;
     }
 
+    /** Non-empty endpoint value the engine will really receive:
+     *  addOpt drops values starting with '-', so such a value is
+     *  NOT a fixed endpoint (audit v2.62 auto-scan hole). */
+    public static boolean validEndpointValue(String s) {
+        return s != null && !s.trim().isEmpty()
+                && !s.trim().startsWith("-") && validHostPort(s);
+    }
     static boolean validHostPort(String s) {
         if (s == null || s.trim().isEmpty()) return true;
         String v = s.trim();
@@ -830,6 +853,30 @@ public final class AetherEditor {
         p.address = f.address.trim();
         p.port = f.port;
         Map<String, String> q = new LinkedHashMap<>(f.extra);
+        // PattNG-only Aether params (owner): extras deleted from
+        // config, never re-emitted from extra/import.
+        q.keySet().removeIf(k -> {
+            String lk = k.trim().toLowerCase(Locale.ROOT)
+                    .replace("-", "_");
+            return lk.equals("masque_sni") || lk.equals("masquesni")
+                || lk.equals("sni") || lk.equals("ech")
+                || lk.equals("obfuscation") || lk.equals("noize")
+                || lk.equals("noise") || lk.equals("exit_dialmode")
+                || lk.equals("exitdialmode") || lk.equals("exit_node")
+                || lk.equals("exitnode") || lk.equals("exit")
+                || lk.equals("handshake_psiphon")
+                || lk.equals("handshakepsiphon")
+                || lk.equals("handshake_region")
+                || lk.equals("handshakeregion")
+                || lk.equals("psiphon_bundled")
+                || lk.equals("psiphonbundled")
+                || lk.equals("psiphon_tactics_mode")
+                || lk.equals("tactics_mode")
+                || lk.equals("dns_inside") || lk.equals("dnsinside")
+                || lk.equals("decoy_sni") || lk.equals("decoysni")
+                || lk.equals("exit_finalmask")
+                || lk.equals("exitfinalmask");
+        });
         // Hidden peer/scan_fresh must not override the visible
         // address/port or re-enable auto-scan (audit v2.56).
         q.keySet().removeIf(k -> k.trim().equalsIgnoreCase("peer")
@@ -839,14 +886,11 @@ public final class AetherEditor {
         // a hidden MASQUE field can never affect a WireGuard save.
         if (overMasque(f.protocol)) {
             q.put("transport", f.transport);
-            if (!f.sni.trim().isEmpty()) q.put("masque_sni", f.sni.trim());
-            q.put("ech", f.ech ? "auto" : "off");
             if (f.fragment && f.transport.equals("h2")) {
                 q.put("fragment", "1");
             }
         }
         q.put("scan", f.scan);
-        q.put("obfuscation", f.obfuscation);
         if (overMasque(f.protocol)) {
             q.put("fingerprint", f.fingerprint);
             if (f.transport.equals("h3")) q.put("opener", f.opener);
@@ -862,20 +906,15 @@ public final class AetherEditor {
                 && !f.psiphon.equals("off")) {
             q.put("psiphon_region", f.psiphonRegion.trim().toUpperCase(Locale.ROOT));
         }
-        if (!f.dialMode.trim().isEmpty()) q.put("exit_dialmode", f.dialMode.trim());
-        q.put("exit_node", f.exitNode == null
-                || f.exitNode.trim().isEmpty()
-                ? "freedom" : f.exitNode.trim());
+        if (!f.dialMode.trim().isEmpty()) q.put("dialMode", f.dialMode.trim());
         if (!f.exitFinalMask.trim().isEmpty()) {
-            q.put("exit_finalmask", f.exitFinalMask.trim());
+            q.put("finalMask", f.exitFinalMask.trim());
         }
         if (!f.psiphon.equals("off")) q.put("psiphon", f.psiphon);
-        if (f.handshakePsiphon && overMasque(f.protocol)) {
-            q.put("handshake_psiphon", "1");
-            if (!f.handshakeRegion.trim().isEmpty()) {
-                q.put("handshake_region",
-                        f.handshakeRegion.trim().toUpperCase(Locale.ROOT));
-            }
+        if (f.handshakePsiphon && overMasque(f.protocol)
+                && !f.handshakeRegion.trim().isEmpty()) {
+            q.put("handshake_via",
+                    f.handshakeRegion.trim().toUpperCase(Locale.ROOT));
         }
         if (f.protocol.equals("gool") && !f.nat64.trim().isEmpty()) {
             q.put("nat64", f.nat64.trim());
@@ -897,20 +936,15 @@ public final class AetherEditor {
         if (!f.psiphonCdnIps.trim().isEmpty()) q.put("psiphon_cdn_ips", f.psiphonCdnIps.trim());
         if (!f.psiphonCdnSni.trim().isEmpty()) q.put("psiphon_cdn_sni", f.psiphonCdnSni.trim());
         if (!f.psiphonCdnSets.trim().isEmpty()) q.put("psiphon_cdn_sets", f.psiphonCdnSets.trim());
-        q.put("psiphon_bundled", f.psiphonBundled ? "1" : "0");
-        q.put("psiphon_tactics_mode", f.psiphonTacticsMode);
         // Provenance: extra must never carry a forged marker or a
         // second dns alias; the switch state here is the explicit
         // UI choice and the only source of the marker.
         q.keySet().removeIf(k -> Profile.isUserDnsOutsideKey(k)
                 || k.trim().equalsIgnoreCase("dnsInside")
                 || k.trim().equalsIgnoreCase("dns-inside"));
-        q.put("dns_inside", f.dnsInside ? "1" : "0");
-        if (!f.dnsInside) q.put(Profile.USER_DNS_OUTSIDE_KEY, "1");
         if (!f.targetStrategy.trim().isEmpty()) {
             q.put("target_strategy", f.targetStrategy.trim());
         }
-        if (!f.decoySni.trim().isEmpty()) q.put("decoy_sni", f.decoySni.trim());
         if (!f.privateKey.trim().isEmpty()) q.put("privateKey", f.privateKey.trim());
         if (!f.publicKey.trim().isEmpty()) q.put("publicKey", f.publicKey.trim());
         p.params.clear();

@@ -136,7 +136,7 @@ public class V251Test {
         check("dead-entry-proxy-removed",
             !main2.contains("Entry proxy config id"));
         check("collapsed-not-counted",
-            main2.contains("if (!isCollapsed) shown++"));
+            main2.contains("if (isCollapsed) break;"));
         check("validate-edit-called",
             main2.contains("probe.validateEdit()"));
 

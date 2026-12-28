@@ -68,6 +68,7 @@
     <string name="route_settings">Route settings</string>
     <string name="iran_bypass">Iran bypass</string>
     <string name="block_ads">Block ads</string>
+    <string name="block_adult">Block +18 sites</string>
     <string name="ipv6_route">IPv6 in tunnel</string>
     <string name="toggle_on_next">Turned on — applies from the next connection</string>
     <string name="toggle_off_next">Turned off — applies from the next connection</string>
@@ -115,7 +116,7 @@
     <string name="widget_speed">Down %1$s  Up %2$s</string>
     <string name="notif_restart">Restart</string>
     <string name="notif_connected_title">IcyNG — Connected</string>
-    <string name="notif_connecting_title">IcyNG — Trying to connect…</string>
+    <string name="notif_connecting_title">IcyNG — Connecting…</string>
     <string name="notif_line_server">Server: %1$s</string>
     <string name="notif_line_speed">Down %1$s   Up %2$s</string>
     <string name="notif_line_session">Session: %1$s • Down %2$s • Up %3$s</string>
@@ -187,7 +188,9 @@
     <string name="update_disabled">Update check is off: set a GitHub repo first.</string>
     <string name="update_up_to_date">Already latest version (%1$s)</string>
     <string name="update_available">Update available: %1$s</string>
-    <string name="update_download">Open download page</string>
+    <string name="update_download">Download &amp; install</string>
+    <string name="update_downloading">Downloading update…</string>
+    <string name="update_verify_note">SHA-256 and signer are verified in-app before install.</string>
     <string name="update_verify_failed">Update verification failed (hash or signer). Not installing.</string>
     <string name="update_error">Update check failed: %1$s</string>
 
@@ -365,7 +368,6 @@
     <string name="firstrun_body">1) Add your subscription or config in Servers.\n2) Pick a server.\n3) On Home, tap the big Connect button.\n\nAdvanced options stay in Settings and are not needed to connect.</string>
     <string name="firstrun_start">Add a server</string>
     <string name="firstrun_later">Later</string>
-    <string name="log_flap_guard">Connection kept failing, so it was stopped instead of reconnecting in a loop. Check the server and tap Connect again.</string>
 
     <string name="chain_first_hop">First hop for my config: %1$s</string>
     <string name="chain_first_hop_desc">Your selected config is dialed through this first hop.</string>
@@ -391,7 +393,7 @@
     <string name="ae_fragment">Fragmentation</string>
     <string name="ae_fragment_desc">Splits the ClientHello; only works with HTTP/2.</string>
     <string name="ae_scan">Scan mode</string>
-    <string name="ae_scan_desc">Turbo is fastest; higher modes scan more thoroughly but slower.</string>
+    <string name="ae_scan_desc">Off = no scanning (default). Turbo is fastest; higher modes scan more thoroughly but slower.</string>
     <string name="ae_obfuscation">Obfuscation</string>
     <string name="ae_obfuscation_desc">Automatic means the engine default; others set traffic obfuscation strength.</string>
     <string name="ae_fingerprint">Fingerprint</string>
@@ -419,7 +421,7 @@
     <string name="ae_ip_version_desc">IPv4+IPv6 tries both.</string>
     <string name="ae_other_settings">Other settings</string>
     <string name="ae_scan_endpoint">Scan for an endpoint</string>
-    <string name="ae_scan_endpoint_desc">WARP endpoints are scanned and the best is written to Address/Port.</string>
+    <string name="ae_scan_endpoint_desc">WARP endpoints are scanned and the first healthy one is written to Address/Port.</string>
     <string name="ae_get_warp_keys">Get new WARP keys</string>
     <string name="ae_get_warp_keys_desc">Fresh keys are generated; WARP device registration is not done automatically.</string>
     <string name="ae_preview">Aether command</string>
@@ -464,7 +466,7 @@
     <string name="stat_upload">Upload</string>
     <string name="stat_traffic">Traffic</string>
     <string name="stat_exit">Exit IP</string>
-    <string name="perapp_title">Per-app proxy</string>
+    <string name="perapp_title">Apps &amp; Routing</string>
     <string name="perapp_desc">Choose which apps use the VPN. Applies from the next connection.</string>
     <string name="perapp_enable">Enable per-app proxy</string>
     <string name="perapp_mode_allow">Only selected apps use the VPN</string>
@@ -675,7 +677,7 @@
     <string name="ae_err_nat64">NAT64 is not valid. Use off, countries like NL,GB, or IPv6 /96 prefixes.</string>
     <string name="ae_err_hop">Outer/inner hop must be ip:port and the two hops must differ.</string>
     <string name="telegram_channel">Telegram channel</string>
-    <string name="tab_perapp">Apps</string>
+    <string name="tab_perapp">Apps &amp; Routing</string>
     <string name="perapp_installed">Installed apps</string>
     <string name="perapp_system">System apps</string>
     <string name="site_title">Site links</string>
@@ -691,6 +693,7 @@
     <string name="site_delete">Delete</string>
     <string name="allow_insecure_toggle">allowInsecure (unsafe: skip certificate check)</string>
     <string name="notif_speed">Show speed in notification</string>
+    <string name="notif_perm_settings">Allow notifications (system settings)</string>
     <string name="set_delete_confirm">Delete config confirmation</string>
     <string name="set_two_column">Two-column server layout</string>
     <string name="set_all_group">All group tab</string>
@@ -725,7 +728,6 @@
     <string name="set_conn_info_url">Current connection info URL</string>
     <string name="set_auto_delete">Auto delete invalid configs</string>
     <string name="set_auto_sort">Auto sort by ping</string>
-    <string name="set_root_note">Root mode / share to tethered devices needs root; not available without root. LAN share below works without root.</string>
     <string name="set_hev_note">TUN is handled by the core (no separate Hev TUN); MTU and timeouts apply to the core TUN.</string>
     <string name="set_mode_help">Mode: VPN routes all apps; proxy-only exposes local SOCKS/HTTP only.</string>
     <string name="set_port_hopping">Port hopping interval (seconds, Hysteria2)</string>
@@ -801,4 +803,16 @@
     <string name="share_json">Share as JSON</string>
     <string name="free_add_all_confirm">Add %1$s safe configs? %2$s unsafe or unusable configs will be skipped. Free configs come from untrusted sources.</string>
     <string name="asset_busy_disconnect">Disconnect first: this cannot change while the VPN is running</string>
+    <string name="help_conn_title">Connections and protocols</string>
+    <string name="help_conn_body">VLESS/VMess/Trojan/Shadowsocks/SOCKS/HTTP/Hysteria2/WireGuard/MASQUE run on the Xray core; TUIC/Naive/AnyTLS/ShadowTLS on sing-box; Aether/Psiphon on their engine. Tap a config to select it, tap again while connected to switch. Ping is a real TCP delay test; a config with no ping usually will not connect. Exit IP, city and country on Home show the real exit after connecting. Iranian sites and apps go direct by default (Settings). If a config drops, the app keeps retrying the same config until it connects or you stop it.</string>
+    <string name="help_aetherproto_title">Aether protocols</string>
+    <string name="help_aetherproto_body">MASQUE (HTTP/3, default), WireGuard, WARP-in-WARP (gool-classic), MASQUE-in-MASQUE (mim) and WireGuard-over-MASQUE (gool) are in the Aether editor, with scan mode, obfuscation, finalMask, dialMode and IP version (IPv4+IPv6). Endpoint scan is manual only: open the editor and tap Scan for an endpoint; the first healthy endpoint is used and kept across network changes. A normal connection never scans by itself. Handshake country shows only when Handshake is on; Psiphon country only when Psiphon is on (WARP to Psiphon, Psiphon to WARP, or Psiphon only). Get new WARP keys fetches and saves a real key.</string>
+    <string name="help_free_title">Free configs, MITM and Serverless</string>
+    <string name="help_free_body">Free configs are fetched from the chosen public source, never added automatically: test ping one by one, then add the ones you want. MITM-DomainFronting needs your own certificate created in the app (Asset files) and installed by you in Android; without it the section stays blocked. Serverless-for-Iran uses its official subscription; ping is not the criterion there. All three sections are collapsible on Servers.</string>
+    <string name="help_sub_title">Subscriptions</string>
+    <string name="help_sub_body">Add a subscription with a name and link; the link field starts empty. Edit name/link later, share by link or QR, update manually or automatically. Updating clears old pings until you test again. Each subscription is separate with its own ping test, on its own page from Servers.</string>
+    <string name="help_settings_title">Settings, widget and updates</string>
+    <string name="help_settings_body">Settings are grouped: connection (DNS, MTU, ports, LAN sharing), routing (per-app, custom rules, Iran bypass), appearance (8 themes, dynamic color, language, font), backup and asset files. Changing a connection setting reconnects the live config automatically. The widget connects/disconnects and shows status, server and speed. Update tab checks GitHub (fixed repository), with Check pre-release for small updates; the app picks the same ABI variant you have installed (arm64 stays arm64, armeabi stays armeabi) and shows your current version and ABI before download.</string>
+    <string name="help_privacy_title">Privacy and safety</string>
+    <string name="help_privacy_body">Configs and subscriptions are stored encrypted on the device and never sent anywhere by the app. allowInsecure is off by default; turn it on only for a server you trust. No config, key or subscription link appears in logs or reports. For drop protection use Android Always-on VPN plus Block connections without VPN.</string>
 </resources>

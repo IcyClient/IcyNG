@@ -131,6 +131,14 @@ public final class Routing {
         r.domains.add("geosite:category-ads-all");
         return r;
     }
+    /** Adult (+18) block (owner): geosite category-porn ships in
+     *  the bundled geosite.dat (verified CATEGORY-PORN present). */
+    public static Rule presetAdultBlock() {
+        Rule r = new Rule("preset-adult", ACTION_BLOCK);
+        r.id = "preset-adult";
+        r.domains.add("geosite:category-porn");
+        return r;
+    }
     public static Rule presetLanDirect() {
         Rule r = new Rule("preset-lan", ACTION_DIRECT);
         r.id = "preset-lan";

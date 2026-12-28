@@ -151,6 +151,10 @@ public final class Health {
         return v < 1024 && sample == 0 ? 0 : v;
     }
 
+    /** Initial-connect retries only: engine profiles get one
+     *  attempt per connect call; the health loop then keeps
+     *  reconnecting the same profile (decide), so 0 here never
+     *  means auto-disconnect. */
     public static int maxRetriesFor(boolean engineProfile, int configured) {
         return engineProfile ? 0 : Math.max(0, configured);
     }
@@ -171,9 +175,27 @@ public final class Health {
                                   boolean autoReconnect) {
         // Owner v2.57: a config never auto-disconnects. Keep
         // reconnecting the SAME profile (backoff caps the rate)
-        // until it connects or the user stops it; the retry
-        // count no longer ends the session.
+        // until it connects or the user stops it. Only an
+        // explicit user opt-out (autoReconnect off) bounds the
+        // retries, so that setting is real, not dead (v2.58).
+        if (!autoReconnect && consecutiveFailures > Math.max(0, maxRetries))
+            return Decision.GIVE_UP;
         return Decision.RECONNECT_SAME;
+    }
+
+    /** Settings that never affect the live session: toggling
+     *  them must not restart a healthy VPN (audit v2.58). */
+    public static boolean nonSessionToggle(String key) {
+        if (key == null) return false;
+        switch (key) {
+            case "dynamicColor": case "twoColumn": case "notifSpeed":
+            case "deleteConfirm": case "allGroupTab":
+            case "connectAfterBoot": case "autoDeleteInvalid":
+            case "autoReconnect": case "updatePrerelease": case "autoExitIp": case "autoSort":
+            case "exitIpAuto": case "sortAuto": case "bootConnect":
+                return true;
+            default: return false;
+        }
     }
 
     
@@ -463,6 +485,14 @@ public final class Health {
      *  definitive; an unreachable local SOCKS needs 3 straight
      *  misses. autoReconnect off still stops the fake session
      *  with an error instead of leaving it Connected. */
+    /** Flap guard as BACKOFF, never auto-disconnect (owner):
+     *  repeated auto-restarts wait longer instead of stopping. */
+    public static long flapBackoffMs(int recentRestarts) {
+        if (recentRestarts <= 2) return 0;
+        long ms = 30_000L << Math.min(recentRestarts - 3, 3);
+        return Math.min(ms, 300_000L);
+    }
+
     public enum WatchdogAction { NONE, RESTART, STOP_ERROR }
     public static WatchdogAction watchdogAction(boolean coreRunning,
                                                 boolean socksReachable,
@@ -472,9 +502,12 @@ public final class Health {
         if (coreRunning && consecutiveSocksFailures < 3) {
             return WatchdogAction.NONE;
         }
-        // Owner v2.57: never auto-disconnect; restart instead
-        // of stopping with an error.
-        return WatchdogAction.RESTART;
+        // Owner v2.57: never auto-disconnect by default;
+        // restart instead of stopping. Only the user's explicit
+        // autoReconnect opt-out stops with a clear error
+        // (audit v2.62: parameter was ignored, UI dead).
+        return autoReconnect ? WatchdogAction.RESTART
+                : WatchdogAction.STOP_ERROR;
     }
 
     /** Geo asset usable at connect time: present, non-empty,
@@ -760,7 +793,7 @@ public final class Health {
             tls.setSSLParameters(params);
             tls.startHandshake();
             java.io.OutputStream out = tls.getOutputStream();
-            String req = "GET " + path + " HTTP/1.1\r\nHost: " + host
+            String req = "GET " + path + " HTTP/1.1\r\nHost: " + hostHeader(host)
                     + "\r\nUser-Agent: IcyNG\r\nAccept: */*\r\n"
                     + "Connection: close\r\n\r\n";
             out.write(req.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -1058,6 +1091,13 @@ public final class Health {
         }
     }
 
+    /** Host header value: IPv6 literals need brackets. */
+    public static String hostHeader(String host) {
+        if (host == null) return "";
+        return host.contains(":") && !host.startsWith("[")
+                ? "[" + host + "]" : host;
+    }
+
     /** HTTP/1.1 exchange over an already-connected stream
      *  (split out so chunked/headers/injection are JVM-testable
      *  without a loopback listener). */
@@ -1069,7 +1109,7 @@ public final class Health {
             int port = explicitPort;
             StringBuilder req = new StringBuilder();
             req.append("GET ").append(path).append(" HTTP/1.1\r\n");
-            req.append("Host: ").append(host);
+            req.append("Host: ").append(hostHeader(host));
             if (explicitPort > 0) req.append(':').append(port);
             req.append("\r\n");
             boolean hasUa = false;
