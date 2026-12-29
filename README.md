@@ -1,6 +1,6 @@
 # IcyNG
 
-<p align="center"><img src="docs/assets/icon.png" width="120" alt="IcyNG icon"></p>
+<p align="center"><img src="docs/assets/IcyNG-icon-circle.png" width="120" alt="IcyNG icon"></p>
 
 **English** · [فارسی](#فارسی)
 
