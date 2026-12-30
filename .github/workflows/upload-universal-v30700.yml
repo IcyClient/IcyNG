@@ -1,0 +1,26 @@
+name: Upload universal v30700
+on:
+  push:
+    paths:
+      - '.github/workflows/upload-universal-v30700.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download universal APK
+        run: |
+          curl -L --fail -o IcyNG-v3.04-vc30700-release-signed.apk 'https://drive.google.com/uc?export=download&confirm=t&id=1pyGlxQdaRdQpcmXfK9AGvVZr-tMDreVi'
+          test "$(stat -c%s IcyNG-v3.04-vc30700-release-signed.apk)" = '212843098'
+          echo '4ca85d460abc76d5333d1cbcf1fd5344b943154273e8f71bbcf5561e6572ef56  IcyNG-v3.04-vc30700-release-signed.apk' | sha256sum -c -
+      - name: Upload to draft pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release=$(gh api 'repos/fittxni/IcyNG/releases?per_page=100' --jq '[.[] | select(.draft == true and .tag_name == "v3.04-vc30700")][0]')
+          test -n "$release" && test "$release" != 'null'
+          existing=$(echo "$release" | jq -r '[.assets[].name] | index("IcyNG-v3.04-vc30700-release-signed.apk") // empty')
+          test -z "$existing"
+          upload_url=$(echo "$release" | jq -r '.upload_url' | sed 's/{?name,label}//')
+          curl --fail -X POST -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -H 'Content-Type: application/vnd.android.package-archive' --data-binary @IcyNG-v3.04-vc30700-release-signed.apk "$upload_url?name=IcyNG-v3.04-vc30700-release-signed.apk"
