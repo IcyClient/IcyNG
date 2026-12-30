@@ -11,7 +11,7 @@ jobs:
     steps:
       - name: Download universal APK
         run: |
-          curl -L --fail -o IcyNG-v3.04-vc30700-release-signed.apk 'https://drive.google.com/uc?export=download&confirm=t&id=1pyGlxQdaRdQpcmXfK9AGvVZr-tMDreVi'
+          python3 -m pip install --quiet gdown && python3 -m gdown 1pyGlxQdaRdQpcmXfK9AGvVZr-tMDreVi -O IcyNG-v3.04-vc30700-release-signed.apk
           test "$(stat -c%s IcyNG-v3.04-vc30700-release-signed.apk)" = '212843098'
           echo '4ca85d460abc76d5333d1cbcf1fd5344b943154273e8f71bbcf5561e6572ef56  IcyNG-v3.04-vc30700-release-signed.apk' | sha256sum -c -
       - name: Upload to draft pre-release
