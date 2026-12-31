@@ -2,9 +2,11 @@
 
 Last updated: 2026-12-27
 
-IcyNG is a VPN/proxy client. It connects only to servers that you
-configure yourself (your own configs and subscriptions). IcyNG has no
-servers of its own and the developer receives none of your traffic.
+IcyNG is a VPN/proxy client. It connects to servers that you
+configure (your own configs and subscriptions) and, when the
+free-config feature is enabled (on by default), to free-config
+sources on a schedule including after boot. IcyNG has no servers
+of its own and the developer receives none of your traffic.
 
 ## Data stored on your device
 
@@ -23,6 +25,8 @@ servers of its own and the developer receives none of your traffic.
 - Subscription URLs you add are fetched from the provider you chose.
 - Optional checks you trigger (exit-IP check, update check, geo data
   update) contact the service shown in the app for that check.
+- Free-config refresh (default on, can be disabled) fetches public
+  config lists on a schedule, including after boot.
 - No analytics, advertising, tracking, or crash-reporting SDKs are
   included. No personal data is collected or shared by the developer.
 
@@ -32,6 +36,9 @@ servers of its own and the developer receives none of your traffic.
 - Foreground service: to keep the VPN tunnel running with a visible
   notification.
 - Notifications: to show connection status and the stop action.
+- Camera: QR import only, requested at runtime on tap.
+- Boot completed: connect-after-boot toggle only.
+- Install packages: verified in-app update install only.
 
 ## Your control
 

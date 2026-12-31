@@ -1,9 +1,14 @@
-# IcyNG feature matrix — PattNG/PattN scope (v2.19, 2026-12-28)
+# IcyNG feature matrix — the reference feature set scope (historical v2.91 basis; not v3.04 evidence)
 
-Scope rule (Ali, 2026-12-27): IcyNG contains **only PattNG/PattN
+> Current ledger: 0/870 phone-closed; 16KB bad=4 open; full JVM results are recorded in the external release evidence for the exact source hash they ran on, not inside this tree; a JVM result does not transfer to a different hash and is not phone evidence. ✅/🧪 below are not pass evidence.
+> Status here is implementation scope only, NOT QA pass status.
+> Current QA: docs/QA306-STATUS.md (179 open / 77 partial /
+> 50 phone / 0 passed; 286+50, 8 P1 open).
+
+Scope rule (Ali, 2026-12-27): IcyNG contains **only the reference feature set
 features**. Everything else was deleted from the app and from this
 matrix in v2.8 — not hidden. Original blue-black identity, original
-code/icons; no PattNG code/UI copied. Status key: ✅ implemented,
+code/icons; no the reference project code/UI copied. Status key: ✅ implemented,
 🧪 JVM-tested (synthetic), 📱 needs real-device proof (no emulator or
 test device was available here; TUN/exit-IP/leak are unproven on
 hardware).
@@ -39,13 +44,13 @@ hardware).
 | Feature | Status |
 |---|---|
 | VMess, VLESS, Shadowsocks, SOCKS, HTTP, Trojan, WireGuard, Hysteria2, MASQUE (Xray) | ✅ 🧪 |
-| TUIC, AnyTLS, NaiveProxy, ShadowTLS (sing-box, PattN) | ✅ 🧪 |
+| TUIC, AnyTLS, NaiveProxy, ShadowTLS (sing-box, the reference project) | ✅ 🧪 |
 | Aether MASQUE/WireGuard + Psiphon inside Aether | ✅ 🧪 |
 
 | Custom full Xray config (Serverless/MITM-DomainFronting) import + run + edit | ✅ 🧪 |
 | Asset files import/list/delete (mycert.crt/key, geo) | ✅ |
 | SNI spoofing dialMode Decoy222/oob/ttl + decoy SNI presets | ✅ 🧪 |
-| Edit every config in-app, all PattNG advanced fields | ✅ 🧪 |
+| Edit every config in-app, all the reference project advanced fields | ✅ 🧪 |
 | Only last ping type on card; no-answer = -1 ms | ✅ 🧪 |
 | Cleanup remove duplicate/invalid; grouping subscription/protocol/favorites; sort fastest ping/name/protocol | ✅ 🧪 |
 
@@ -63,7 +68,8 @@ hardware).
 | Backup/restore (encrypted) | ✅ 🧪 |
 | Geo data update with SHA-256 verify + rollback (data files only, never executable code) | ✅ 🧪 |
 | Live log + explicit error stage | ✅ |
-| Simple update check inside About (latest release, opens browser; no in-app install) | ✅ 🧪 |
+| Apps & routing tab: per-app, Iran-direct, ad blocking, default-off +18 blocking (user toggle) | ✅ 🧪 |
+| Update tab: stable/pre-release channels, installed-ABI asset, in-app verified download + system installer | ✅ 🧪 |
 | Widget / QS tile / notification (connect/disconnect/restart) | ✅ |
 - Eight themes (blue default/teal/violet/amber/amoled/rose/mono/green) + dynamic color, dark/light.
 
@@ -98,7 +104,6 @@ Removed from code, UI, strings, help, tests and this matrix:
   Policy-group editor strategies remain.
 - LAN share username/password setup. Allow-LAN toggle remains
   (no-auth inbounds, off by default).
-- Multi-themes and launcher-icon changer. Single blue-black
   palette; appearance system/dark/light remains.
 - Organize extras: pin/favorite group, protect profile, validate
   menu, multi-format export (Clash/sing-box/WG/JSON), export TXT,
@@ -107,8 +112,8 @@ Removed from code, UI, strings, help, tests and this matrix:
   firewall), offline rules test. Custom rules remain.
 - AntiDPI global decoy222/parsa222 fields. Fragment and
   profile-param cipherSuites/fp=unsafe/dialMode/ECH remain.
-- Extra protocols and DNS tunnels outside PattNG/PattN (e.g.
+- Extra protocols and DNS tunnels outside the reference feature set (e.g.
   `dnst://`) removed from parser/UI.
 - Other-project rows from the former 213-row matrix (rows 121/173
-  and all non-PattNG/PattN rows) deleted; row 36 (JSON import) kept.
+  and all non-the reference feature set rows) deleted; row 36 (JSON import) kept.
 - Help sections for all deleted features.

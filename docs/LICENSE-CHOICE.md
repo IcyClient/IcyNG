@@ -4,7 +4,7 @@
 
 ## چرا GPL-3.0 مناسب است
 
-- بیشتر پروژه‌های الهام‌بخش (PattNG، ArasClient، Hiddify، WhiteVPN)
+- بیشتر پروژه‌های الهام‌بخش (the reference project، other projects، other projects، WhiteVPN)
   GPL-3.0 هستند؛ هم‌خانواده بودن یعنی سازگاری حقوقی و فرهنگی با
   جامعه‌ای که ایده‌ها از آن آمده.
 - هر کس IcyNG را تغییر دهد و منتشر کند، باید سورسش را هم منتشر کند؛

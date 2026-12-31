@@ -1,7 +1,7 @@
 # Install / signature check (owner: same signature, no uninstall)
 
-- These staging APKs are UNSIGNED. Uploading them as-is makes
-  Android refuse install. Sign first, then verify.
+- Internal builds ship signed+unsigned pairs per ABI. Only the
+  signed APK installs; unsigned files are for re-signing/inspection.
 - One signing identity for every user-facing build, forever:
   the key that signed the previous GitHub release must sign
   this one, or update install fails with signature mismatch
@@ -16,8 +16,9 @@
   apksigner verify --print-certs <apk>
   and confirm exit 0 and the SAME certificate SHA-256 as the
   previous release. Also aapt2 dump badging: versionCode must
-  be higher than the previous release (2.62 rebuild = 66).
+  be higher than the previous release
+  (current internal build: 3.04 = versionCode 30400).
 - ABI: arm64-v8a for 64-bit ARM phones, armeabi-v7a for
-  32-bit ARM, x86_64/x86 emulators, plain IcyNG-v2.62.apk is
+  32-bit ARM, x86_64/x86 emulators, plain IcyNG-v<version>.apk is
   universal. The in-app updater now detects the installed
   variant + device hardware ABIs and offers that same variant.

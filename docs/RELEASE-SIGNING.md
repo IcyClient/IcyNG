@@ -1,13 +1,15 @@
-# IcyNG v2.62 release staging (PattNG-style, no F-Droid)
+# IcyNG release staging (the reference project-style, no F-Droid)
 
-Built on the Android side (this folder): unsigned APKs for every
-ABI plus universal, ready for release signing.
+Built on the Android side (this folder): signed+unsigned APKs
+for every ABI plus universal (internal line, same certificate
+on all signed files). Publication signing remains a separate
+release step; nothing here is published.
 
-- `IcyNG-v2.62-arm64-v8a.apk`
-- `IcyNG-v2.62-armeabi-v7a.apk`
-- `IcyNG-v2.62-x86_64.apk`
-- `IcyNG-v2.62-x86.apk`
-- `IcyNG-v2.62.apk` (universal)
+- `IcyNG-v<version>-arm64-v8a.apk`
+- `IcyNG-v<version>-armeabi-v7a.apk`
+- `IcyNG-v<version>-x86_64.apk`
+- `IcyNG-v<version>-x86.apk`
+- `IcyNG-v<version>.apk` (universal)
 - `SHA256SUMS-unsigned.txt` (hashes of the unsigned inputs)
 
 Main account only (private keys never leave it; no fake .sig
@@ -21,9 +23,13 @@ was made here):
    after APK signing, never before).
 3. Export the matching public key as `public-key.asc`:
    `gpg --armor --export <key-id> > public-key.asc`
-4. Upload to the GitHub Release: every APK, every `.apk.sig`,
-   and `public-key.asc`. No F-Droid.
-5. Small updates go out as GitHub pre-releases, big updates as
+4. Write `SHA256SUMS.txt` over the FINAL signed APKs (the
+   in-app updater verifies the downloaded APK against it;
+   `SHA256SUMS-unsigned.txt` is staging-only and must not be
+   uploaded as the signed sums).
+5. Upload to the GitHub Release: every APK, every `.apk.sig`,
+   `SHA256SUMS.txt`, and `public-key.asc`. No F-Droid.
+6. Small updates go out as GitHub pre-releases, big updates as
    full releases; the app supports both (Check pre-release
    toggle in the Update tab, fixed repo fittxni/IcyNG).
 

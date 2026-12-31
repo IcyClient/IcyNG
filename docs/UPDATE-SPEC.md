@@ -1,17 +1,20 @@
-# Update behavior (v2.8)
+# Update behavior (current; basis v2.80)
 
-Simple, upstream-style only:
-
-- **App update check**: a minor check inside the About card. The user
-  sets a GitHub repo (`owner/name`) and taps check; the app fetches
-  the latest release, compares versions, and after confirmation opens
-  the APK asset in the browser. The app never downloads or installs
-  APKs itself and holds no install-packages permission. There are no
-  channels, manifests, skip/remind state, banners, or a separate
-  engines/update page.
-- **Geo data update**: geoip/geosite **data files only** (never
-  executable code), downloaded as a pair, verified against the
-  publisher SHA-256, installed atomically, with rollback to the
-  bundled copy. On any failure nothing changes.
+- **App update**: fixed internal repository (no user repo field).
+  Stable channel by default; pre-release channel is a user toggle.
+  Pre-release tags MUST carry a suffix (`-beta`, `-rc`, `-alpha`,
+  `-preview`) — the release feed cannot distinguish a plain-tag
+  pre-release, so plain tags are treated as stable. Small updates
+  are published as pre-releases with suffixed tags; the final
+  update is a large stable release, versions in order.
+- The updater selects the installed ABI/hardware variant asset,
+  downloads in-app, verifies SHA-256 (release digest or signed
+  SHA256SUMS), package, higher versionCode and same signer, then
+  hands the verified APK to the system installer
+  (REQUEST_INSTALL_PACKAGES, install-permission gate with the
+  verified file kept for resume). It never installs silently.
+- **Geo data update**: geoip/geosite (+cn-private) downloaded as a
+  set, SHA-256 verified, required routing categories checked,
+  installed transactionally, rollback to the bundled copy.
 - **Cores** (Xray, sing-box, Aether, Psiphon) are bundled
   unmodified and update only with a new signed APK.

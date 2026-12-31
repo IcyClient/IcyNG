@@ -27,6 +27,6 @@ fetching only refreshes a separate cache.
   the app (private key never leaves the app) and the .crt installed
   as a user CA. Android: browsers only.
 - Serverless-for-Iran (GPL-3.0): fragA / fragB / oob; needs
-  patterniha Xray-core >= 26.11.23 (bundled core is 26.12.27),
+  patterniha Xray-core >= 26.11.23 (bundled core is 26.12.30),
   local port 10808, updated geo files, IPv6 on, Private DNS /
   secure DNS off. Ping tests are not a criterion.
