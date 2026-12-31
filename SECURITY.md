@@ -17,7 +17,8 @@ use synthetic examples.
 
 ## Supported versions
 
-Only the latest release is supported with security fixes.
+Only the latest published release is supported with security fixes.
+Pre-releases are test builds and are not final.
 
 ## Response timeline
 
@@ -25,3 +26,5 @@ Acknowledgement within 7 days, triage within 14 days. If GitHub
 Security Advisories is unavailable, contact the maintainer via the
 Telegram channel listed in the app (t.me/IcyClient) without sending
 any real config or secret.
+
+Cleartext note: networkSecurityConfig covers the platform HTTP stack only; raw sockets and native cores are outside it, and an explicitly allowed http:// subscription travels cleartext.
