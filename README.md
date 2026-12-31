@@ -8,7 +8,7 @@ Original open-source Android VPN client in Kotlin, supporting Xray, sing-box, Ae
 
 ## Download / دانلود
 
-[Releases](https://github.com/fittxni/IcyNG/releases) · Android 7.0+
+[Releases](https://github.com/IcyClient/IcyNG/releases) · Android 7.0+
 
 نسخه‌های pre-release آزمایشی‌اند و نهایی نیستند.
 

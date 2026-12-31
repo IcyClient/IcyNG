@@ -31,7 +31,7 @@ was made here):
    `SHA256SUMS.txt`, and `public-key.asc`. No F-Droid.
 6. Small updates go out as GitHub pre-releases, big updates as
    full releases; the app supports both (Check pre-release
-   toggle in the Update tab, fixed repo fittxni/IcyNG).
+   toggle in the Update tab, fixed repo IcyClient/IcyNG).
 
 Not final / not phone-proven until real-device tests pass;
 publishing waits for Ali's confirmation.
