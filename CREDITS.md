@@ -17,7 +17,6 @@ from scratch; no code, UI, layouts, assets or texts copied).
 | Aether v2.5.0 (`libaether.so`) | CluvexStudio | https://github.com/CluvexStudio/Aether | AGPL-3.0 | MASQUE/WireGuard/gool/mim engine, bundled unmodified as a child process; corresponding source at the upstream repo, same version |
 | Psiphon tunnel core (`libpsiphon.so`) | Psiphon Inc. | https://github.com/Psiphon-Labs/psiphon-tunnel-core | GPL-3.0 | Bundled unmodified as shipped in the Aether tarball; server list is core-managed (official signed list only) |
 
-| sing-box v1.14.12 (`libsingbox.so`) | SagerNet (nekohasekai) | https://github.com/SagerNet/sing-box | GPL-3.0 | Second engine for TUIC/NaiveProxy/AnyTLS/ShadowTLS, official android release binary bundled unmodified as a child process (no official libbox AAR in release assets); corresponding source at the upstream repo, tag v1.14.12 |
 
 ## Feature inspiration (ideas only, nothing copied)
 
@@ -40,5 +39,5 @@ IcyNG's own code: **GNU GPL-3.0** (see [LICENSE](LICENSE)).
 Rationale and alternatives: [docs/LICENSE-CHOICE.md](docs/LICENSE-CHOICE.md).
 
 - ZXing core 3.5.3 (Apache-2.0): QR decode and encode.
-- Kotlin stdlib 2.0.21 (Apache-2.0).
+- Kotlin stdlib (Apache-2.0).
 - Serverless-for-Iran / MITM-DomainFronting: reference only.
