@@ -2,19 +2,19 @@
 
 <p align="center"><img src="docs/assets/IcyNG-icon-circle.png" width="120" alt="IcyNG icon"></p>
 
-Original open-source Android VPN client in Kotlin, supporting Xray, sing-box, Aether and Psiphon.
+Original open-source Android VPN client in Kotlin, supporting Xray, Aether and Psiphon.
 
-کلاینت VPN اندرویدی متن‌باز و اورجینال با Kotlin و پشتیبانی از Xray، sing-box، Aether و Psiphon.
+کلاینت VPN اندرویدی متن‌باز و اورجینال با Kotlin و پشتیبانی از Xray، Aether و Psiphon.
 
 ## Download / دانلود
 
-[Releases](https://github.com/IcyClient/IcyNG/releases) · Android 7.0+
+[Releases](https://github.com/IcyClient/IcyNG/releases) · Android 10+
 
 نسخه‌های pre-release آزمایشی‌اند و نهایی نیستند.
 
 ## Features / امکانات
 
-- VMess, VLESS, Trojan, Shadowsocks, SOCKS, HTTP, WireGuard, Hysteria2, MASQUE, TUIC, AnyTLS, NaiveProxy, ShadowTLS
+- VMess, VLESS, Trojan, Shadowsocks, SOCKS, HTTP, WireGuard, Hysteria, Hysteria2, MASQUE
 - Subscription, QR, clipboard, file and manual config import
 - Routing, DNS, per-app proxy, fragment and kill switch
 - 16 languages, phone-default language, encrypted backup/restore
@@ -31,7 +31,7 @@ bash fetch-cores.sh
 ./gradlew assembleRelease
 ```
 
-JDK 17 · Android SDK 36 · [Credits](CREDITS.md) · [Notices](NOTICES.md)
+JDK 17 · Android SDK 37 · [Credits](CREDITS.md) · [Notices](NOTICES.md)
 
 ## License / لایسنس
 
