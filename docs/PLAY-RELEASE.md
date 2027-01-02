@@ -7,7 +7,18 @@ Google's own trust path (Play distribution and/or Android developer
 verification + signing-certificate reputation). No bypass, obfuscation
 trick, or hiding is used, and none will be added.
 
-## Recorded scan result (v2.12, 2026-12-27)
+## Recorded scan results
+
+v2.62 (reported 2026-12-29): Play Protect again asked to scan at
+install. Cause: sideloaded APK, developer/certificate reputation not
+established with Google, VPN + native engines + install-packages
+permission. App-side fixes are in place (same stable certificate,
+minimal audited permissions, debuggable=false, targetSdk 37, R8,
+no cleartext); definitive removal of the scan prompt cannot be
+promised without Google developer verification / Play distribution.
+No bypass will be added.
+
+### v2.12, 2026-12-27
 
 Ali installed v2.12 on a real phone: Google Play Protect asked to scan
 the app at install time, **found nothing, and allowed the install**.
@@ -19,14 +30,16 @@ would reset it, so the key must never change.
 
 ## Fixed in the app
 
-- targetSdk 36, compileSdk 36, minSdk 24. Edge-to-edge insets
+- targetSdk 37, compileSdk 37.1, minSdk 29. Edge-to-edge insets
   handled; light/dark system-bar icons via WindowInsetsController;
   predictive back enabled (`enableOnBackInvokedCallback`), no
   `onBackPressed` override to break.
-- Exactly six permissions, each required and audited:
+- Exactly ten permissions (item 12), each audited:
   - `INTERNET` — proxy/VPN traffic to user-configured servers.
   - `ACCESS_NETWORK_STATE` — default-network callback so the VPN
     reacts to Wi-Fi/data switches instead of flapping.
+  - `CHANGE_NETWORK_STATE` — item 12 ten-permission set
+    (normal permission).
   - `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_SPECIAL_USE` — the VPN
     tunnel service (subtype declared in the manifest).
   - `POST_NOTIFICATIONS` — the persistent VPN status notification.
@@ -34,14 +47,21 @@ would reset it, so the key must never change.
     the user taps "Import from QR code", never at startup;
     `uses-feature camera required=false` so camera-less devices can
     still install.
-  - Nothing else: no `REQUEST_INSTALL_PACKAGES`, `QUERY_ALL_PACKAGES`,
-    location, contacts, SMS, microphone, storage, accessibility, or
-    device-admin. `RECEIVE_BOOT_COMPLETED` was removed earlier;
-    subscription alarms re-arm on app open.
-- No in-app APK download/install, no DexClassLoader, no WebView/JS
-  bridge, no downloaded executable code. Geo files are data (`.dat`)
-  verified by SHA-256 before use. Update check only opens the release
-  page in the browser.
+  - `RECEIVE_BOOT_COMPLETED` — connect-after-boot setting only;
+    receiver checks the user toggle.
+  - `ACCESS_LOCAL_NETWORK` — authenticated LAN proxy.
+  - `QUERY_ALL_PACKAGES` — per-app picker visibility. Play distribution requires a Permissions
+    Declaration form for this permission; without an approved
+    declaration the Play build must drop it.
+  - No `REQUEST_INSTALL_PACKAGES`: update is notify-only.
+  - No custom permissions (BOOT/WIDGET signature permissions
+    removed; widget toggle receiver is exported=false).
+  - Nothing else: no location, contacts, SMS, microphone,
+    storage, accessibility, or device-admin.
+- No DexClassLoader, no WebView/JS bridge, no downloaded executable
+  code; update is notify-only and opens the release page in
+  the browser.
+  Geo files are data (`.dat`) verified by SHA-256 before use.
 - Native engines ship inside the APK (pinned official builds, hashes
   in NOTICES.md) and run from the app's native library directory.
 - `usesCleartextTraffic=false` + networkSecurityConfig (system CAs
@@ -102,10 +122,15 @@ Draft declaration answers (truthful, ready to paste):
 16 KB page-size support: Play requires apps targeting Android 15+
 to support 16 KB memory pages. Checked 2026-12-27 (arm64 ELF LOAD
 alignment): `libgojni.so` and `libaether.so` are 0x4000 (16 KB)
-aligned; `libpsiphon.so` and `libsingbox.so` are only 0x1000 (4 KB)
-aligned in their pinned official builds. Those two engines need
-upstream builds linked with 16 KB alignment (or a verified relink)
-before a Play release will pass. This cannot be fixed by repackaging;
+aligned; `libpsiphon.so` is only 0x1000 (4 KB) aligned in its
+pinned official build. sing-box was removed in vc32700, so the
+remaining gap is libpsiphon only: previously bad=4 across
+libpsiphon+libsingbox on arm64-v8a/x86_64, hence expected bad=2
+from the same pinned libpsiphon — derived from that evidence,
+not re-measured in the source-only vc32700 chunk, and not
+claimed fixed. libpsiphon needs an upstream build linked with
+16 KB alignment (or a verified relink) before a Play release
+will pass. This cannot be fixed by repackaging;
 do not strip/relink third-party binaries without verifying the
 result. The APK itself is zipaligned with `zipalign -P 16`. Sideloaded
 installs are unaffected on 4 KB-page devices.

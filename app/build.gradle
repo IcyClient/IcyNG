@@ -1,22 +1,315 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android' version '2.5.0'
+}
 android {
     namespace 'com.ali.icyng'
-    compileSdk 36
+    // Item 12 (PattNG parity): compileSdk 37.1, targetSdk 37,
+    // minSdk 29. Toolchain: AGP 9.5.3 + Gradle 9.9.4 + Kotlin
+    // 2.5.0 + JDK 17 (official minimum for API 37.1 is AGP
+    // 9.3.1 / Gradle 9.5.0). minSdk 29 drops Android 7-9.
+    // NDK r26d pinned (Pkg.Revision verified from the official
+    // r26d package source.properties); native cores are built by
+    // tools/build-psiphon-16kb.sh
+    // with the same revision via ANDROID_NDK_HOME.
+    ndkVersion '26.3.11579264'
+    compileSdk {
+        version = release(37) {
+            it.minorApiLevel = 1
+        }
+    }
     defaultConfig {
         applicationId 'com.ali.icyng'
-        minSdk 24
-        targetSdk 36
-        versionCode 66
-        versionName '2.62'
+        minSdk 29
+        targetSdk 37
+        versionCode 34700
+        versionName '3.21'
         // universal APK: all ABIs from libv2ray.aar (arm64-v8a, armeabi-v7a, x86_64, x86)
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86' }
+        resourceConfigurations += listOf("en", "fa", "ar", "tr", "ru")
+        // Independent entries pin: read only from the reviewed
+        // provenance file, never computed from the asset.
+        def entriesProv = file('../tools/psiphon-entries.provenance.json')
+        def entriesPin = ''
+        if (entriesProv.isFile()) {
+            def m = entriesProv.text =~ /"sha256"\s*:\s*"([0-9a-f]{64})"/
+            if (m.find()) entriesPin = m.group(1)
+        }
+        buildConfigField 'String', 'PINNED_PSIPHON_ENTRIES_SHA256', '"' + entriesPin + '"'
+    }
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'
+            universalApk true
+        }
     }
     buildTypes {
         release {
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+    buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     packaging { jniLibs { useLegacyPackaging true } }
+    kotlinOptions { jvmTarget = '17' }
 }
-dependencies { implementation files('libs/libv2ray.aar', 'libs/zxing-core.jar') }
+// Dependency locking: the build lane generates and commits
+// app/gradle.lockfile (./gradlew :app:dependencies
+// --write-locks) from a verified resolution; until then
+// resolution fails closed instead of silently accepting a
+// moved artifact. Verification metadata is generated the
+// same way on the build lane and committed with the lockfile.
+dependencyLocking { lockAllConfigurations() }
+dependencies {
+    implementation files('libs/libv2ray.aar', 'libs/zxing-core.jar', 'libs/hev-socks5-tunnel.aar')
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.5.0'
+}
+
+// Per-ABI native completeness + 16KB + hash-pin gate.
+// Presence is judged per ABI (a library in arm64-v8a never
+// covers x86_64), unexpected .so files fail, non-ELF or
+// wrong-class/machine files fail instead of being skipped,
+// PT_LOAD congruence is checked next to p_align, and every
+// archive and extracted jniLibs library is verified against
+// a SHA-256 pin. Root and Tor were removed; no removed
+// engine or helper library is required or allowed
+// (unexpected .so fails the gate).
+// useLegacyPackaging stays true: engines exec from
+// nativeLibraryDir, so extractNativeLibs=true is required.
+// unified870-2: 16KB gate covers jniLibs and AAR .so.
+tasks.register('verifyNativeLibs') {
+    doLast {
+        def sha256Hex = { byte[] data ->
+            java.security.MessageDigest.getInstance('SHA-256')
+                .digest(data).encodeHex().toString()
+        }
+        def jniRequired = [
+            'arm64-v8a'  : ['libaether.so', 'libpsiphon.so', 'libhysteria1.so', 'libicybindshim.so'],
+            'armeabi-v7a': ['libaether.so', 'libpsiphon.so', 'libhysteria1.so', 'libicybindshim.so'],
+            'x86_64'     : ['libaether.so', 'libpsiphon.so', 'libhysteria1.so', 'libicybindshim.so'],
+            'x86'        : [],
+        ]
+        def jniOptional = [:]
+        def aarRequired = [
+            'libs/libv2ray.aar'         : 'libgojni.so',
+            'libs/hev-socks5-tunnel.aar': 'libhev-socks5-tunnel.so',
+        ]
+        // abi -> [ELF class, e_machine], as in tools/check-native.py
+        def elfId = [
+            'arm64-v8a'  : [2, 183],
+            'armeabi-v7a': [1, 40],
+            'x86_64'     : [2, 62],
+            'x86'        : [1, 3],
+        ]
+        // Archive pins: the same values fetch-cores.sh verifies.
+        def archivePins = [
+            'libs/libv2ray.aar'         : '0fe8b1443d95279971128b66e5973e4e1dc88e3a7f68bcd896006d9afe9d7309',
+            'libs/hev-socks5-tunnel.aar': '1bbdf035cf1185bcff63a3c8396b4949cff8cf385023d3f4d16dff786902ad34',
+            'libs/zxing-core.jar'       : '79f35eddfe9d72b3a0c84324a712d6fd4c14263e34cff15cb2ab1f3fad6e5392',
+        ]
+        def jniPins = [
+            'arm64-v8a/libaether.so'   : '116ba398d5fd83fd95732293a233ba5a5c25753620f1678ccbd096501cef72a1',
+            'armeabi-v7a/libaether.so' : '5848b79c6a691f088cd09989031ea5dce1108ab35f40ac6085d7ecbfe32530a6',
+            'x86_64/libaether.so'      : 'a58d55fbb3d0bf518783bc8705b14095a6596aeee13cecb14db17b0061bef6b0',
+            'arm64-v8a/libpsiphon.so'  : '8363b11afdc909cbf82c128412c6d01a07cc84ca70a0f9f9eb50154de72b41f0',
+            'armeabi-v7a/libpsiphon.so': '1108ad78addc895aaa822d933b341c32f26bc1c0cc0f767d2f09ae80337dfcb1',
+            'x86_64/libpsiphon.so'     : 'c81ccd01a68f17441e5d64ece82c9e9d30b2e3c23998ed941d6784d89a091bf9',
+            'arm64-v8a/libhysteria1.so'   : 'ec3e1e20b965f6307f1ca15f878655f93685208b6885553480332c5139cb5217',
+            'armeabi-v7a/libhysteria1.so' : 'f3e40f67abcbc23f12f065d80519466e6f0a1281327a96b587a89ae207cd0493',
+            'x86_64/libhysteria1.so'      : '6d39ea1b2357610c3e961d8aa535c8258d418b8bdd308f6c71383f0cafaba403',
+            'arm64-v8a/libicybindshim.so'   : '945e8b1b721671dd94d7257dab6bc20812d6360987e71a883635567743618ef4',
+            'armeabi-v7a/libicybindshim.so' : 'f9b39122a68adeee6718180c235f40594c46bc350bd7e8d77f917381f16308c5',
+            'x86_64/libicybindshim.so'      : '16ca9bc6a7da54fc7635ac63de114515cf79349e88f901494a31d71dbdab92a8',
+        ]
+        def bad = []
+        def checkElf = { String label, String abi, byte[] bytes ->
+            if (bytes.length < 64 || bytes[0] != 0x7f || bytes[1] != 69 ||
+                    bytes[2] != 76 || bytes[3] != 70) {
+                bad.add(label + ': not an ELF file')
+                return
+            }
+            int elfClass = elfId[abi][0]
+            int machine = elfId[abi][1]
+            if (bytes[4] != elfClass) {
+                bad.add(label + ': ELF class ' + bytes[4] +
+                        ' expected ' + elfClass + ' for ' + abi)
+                return
+            }
+            if (bytes[5] != 1) {
+                bad.add(label + ': not little-endian')
+                return
+            }
+            def bb = java.nio.ByteBuffer.wrap(bytes)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            int eMachine = bb.getShort(18) & 0xffff
+            if (eMachine != machine) {
+                bad.add(label + ': e_machine=' + eMachine +
+                        ' expected ' + machine + ' for ' + abi)
+                return
+            }
+            if (elfClass == 1) return
+            long phoff = bb.getLong(32)
+            int phentsize = bb.getShort(54) & 0xffff
+            int phnum = bb.getShort(56) & 0xffff
+            if (phnum == 0 || phentsize < 56 ||
+                    phoff + (long) phnum * phentsize > bytes.length) {
+                bad.add(label + ': truncated program headers')
+                return
+            }
+            int loads = 0
+            for (int i = 0; i < phnum; i++) {
+                int off = (int) (phoff + i * phentsize)
+                if (bb.getInt(off) != 1) continue
+                loads++
+                long pOffset = bb.getLong(off + 8)
+                long pVaddr = bb.getLong(off + 16)
+                long pFilesz = bb.getLong(off + 32)
+                long pMemsz = bb.getLong(off + 40)
+                long pAlign = bb.getLong(off + 48)
+                if (pAlign < 16384 || (pAlign & (pAlign - 1)) != 0) {
+                    bad.add(label + ': PT_LOAD p_align=' + pAlign +
+                            ' below 16KB or not a power of two')
+                } else if (pVaddr % pAlign != pOffset % pAlign) {
+                    bad.add(label + ': PT_LOAD vaddr/offset not ' +
+                            'congruent mod p_align')
+                }
+                if (pOffset < 0 || pFilesz < 0 || pFilesz > pMemsz ||
+                        pOffset + pFilesz > bytes.length) {
+                    bad.add(label + ': PT_LOAD segment past EOF')
+                }
+            }
+            if (loads == 0) bad.add(label + ': no PT_LOAD segment')
+        }
+        def aarFile = file('libs/libv2ray.aar')
+        if (!aarFile.isFile()) {
+            throw new GradleException(
+                'Missing native engine archive: libs/libv2ray.aar' +
+                ' (run fetch-cores first)')
+        }
+        def jniDir = file('src/main/jniLibs')
+        if (!jniDir.isDirectory()) {
+            throw new GradleException(
+                'Missing native engines directory: src/main/jniLibs' +
+                ' (run fetch-cores first)')
+        }
+        def required = ['libgojni.so', 'libaether.so', 'libpsiphon.so', 'libhev-socks5-tunnel.so', 'libhysteria1.so', 'libicybindshim.so']
+        def found = [] as Set
+        jniDir.listFiles().findAll { it.isDirectory() }.each { d ->
+            d.listFiles().findAll { it.name.endsWith('.so') }
+                .each { found.add(it.name) }
+        }
+        // AAR engines count only when their archive is present;
+        // archivePins/aarRequired below verify their contents.
+        if (aarFile.isFile()) found.add('libgojni.so')
+        if (file('libs/hev-socks5-tunnel.aar').isFile()) {
+            found.add('libhev-socks5-tunnel.so')
+        }
+        def missing = required.findAll { !found.contains(it) }
+        if (!missing.isEmpty()) {
+            throw new GradleException(
+                'Missing native engines: ' + missing +
+                ' (run fetch-cores first)')
+        }
+        archivePins.each { path, pin ->
+            def f = file(path)
+            if (!f.isFile() || f.length() == 0) {
+                bad.add(path + ': missing (run fetch-cores first)')
+            } else if (sha256Hex(f.bytes) != pin) {
+                bad.add(path + ': SHA-256 != pinned ' + pin)
+            }
+        }
+        def jniRoot = file('src/main/jniLibs')
+        if (!jniRoot.isDirectory()) {
+            bad.add('src/main/jniLibs: missing (run fetch-cores first)')
+        } else {
+            jniRoot.listFiles().findAll { it.isDirectory() }.each { d ->
+                if (!jniRequired.containsKey(d.name)) {
+                    bad.add('src/main/jniLibs/' + d.name +
+                            ': unexpected ABI directory')
+                }
+            }
+        }
+        jniRequired.each { abi, libs ->
+            def dir = file('src/main/jniLibs/' + abi)
+            def present = dir.isDirectory() ?
+                dir.listFiles().findAll { it.name.endsWith('.so') }
+                    .collect { it.name } : []
+            libs.each { lib ->
+                if (!present.contains(lib)) {
+                    bad.add(abi + '/' + lib +
+                            ': missing (run fetch-cores first)')
+                }
+            }
+            present.each { lib ->
+                if (!libs.contains(lib) &&
+                        !(jniOptional[abi] ?: []).contains(lib)) {
+                    bad.add(abi + '/' + lib + ': unexpected native library')
+                }
+            }
+            (jniOptional[abi] ?: []).each { lib ->
+                if (!present.contains(lib)) {
+                    println(abi + '/' + lib + ': OPTIONAL-ABSENT' +
+                            '')
+                }
+            }
+            (libs + (jniOptional[abi] ?: [])).each { lib ->
+                def f = file('src/main/jniLibs/' + abi + '/' + lib)
+                if (!f.isFile()) return
+                def data = f.bytes
+                def pin = jniPins[abi + '/' + lib]
+                if (pin == null || !(pin ==~ /[0-9a-f]{64}/)) {
+                    bad.add(abi + '/' + lib + ': no SHA-256 pin in ' +
+                            'app/build.gradle (fill from first real build)')
+                } else if (sha256Hex(data) != pin) {
+                    bad.add(abi + '/' + lib + ': SHA-256 != pinned ' + pin)
+                }
+                checkElf(abi + '/' + lib, abi, data)
+            }
+        }
+        aarRequired.each { path, lib ->
+            def f = file(path)
+            if (!f.isFile()) return
+            def zip = new java.util.zip.ZipFile(f)
+            try {
+                def seen = [] as Set
+                zip.entries().each { e ->
+                    if (!e.name.endsWith('.so')) return
+                    if (!seen.add(e.name)) {
+                        bad.add(path + '!' + e.name + ': duplicate entry')
+                    }
+                    def parts = e.name.tokenize('/')
+                    if (parts.size() != 3 || parts[0] != 'jni' ||
+                            !jniRequired.containsKey(parts[1]) ||
+                            parts[2] != lib) {
+                        bad.add(path + '!' + e.name +
+                                ': unexpected native entry')
+                        return
+                    }
+                    checkElf(path + '!' + e.name, parts[1],
+                        zip.getInputStream(e).bytes)
+                }
+                jniRequired.keySet().each { abi ->
+                    if (!seen.contains('jni/' + abi + '/' + lib)) {
+                        bad.add(path + '!jni/' + abi + '/' + lib + ': missing')
+                    }
+                }
+            } finally {
+                zip.close()
+            }
+        }
+        if (!bad.isEmpty()) {
+            throw new GradleException(
+                'Native gate failed:\n  ' + bad.join('\n  '))
+        }
+    }
+}
+tasks.register('verifyPsiphonEntries', Exec) {
+    commandLine 'python3', '../tools/check-psiphon-entries.py'
+}
+tasks.named('preBuild') {
+    dependsOn 'verifyNativeLibs', 'verifyPsiphonEntries'
+}

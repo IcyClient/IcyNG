@@ -1,5 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ali.icyng">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools" package="com.ali.icyng">
+    <uses-sdk tools:overrideLibrary="libv2ray" />
+    <!-- Finding 62: no signature permission on BootReceiver.
+         BOOT_COMPLETED /
+         MY_PACKAGE_REPLACED are protected broadcasts only the
+         system can send, so the exported receiver needs no
+         permission gate; the custom signature permission only
+         risked the system not holding it and silently never
+         delivering connect-after-boot. -->
+    <!-- No custom permissions (item 12 exactness): BOOT and
+         WIDGET signature permissions are both removed. Safe
+         without them: BOOT_COMPLETED/
+         MY_PACKAGE_REPLACED and APPWIDGET_UPDATE are protected
+         system broadcasts, and the widget toggle receiver
+         (IcyWidgetActionReceiver) is exported=false and reached
+         only by this app's own explicit PendingIntent, so other
+         apps cannot toggle the VPN and the widget keeps working. -->
     <!-- Minimal permission set (audited v2.13, each one required):
          INTERNET: proxy/VPN traffic to user-configured servers.
          ACCESS_NETWORK_STATE: default-network callback so the VPN
@@ -8,29 +25,55 @@
            (subtype declared on the service below).
          POST_NOTIFICATIONS: the persistent VPN status notification.
          CAMERA (below): QR import only, runtime-requested on tap.
-         Nothing else: no location/contacts/SMS/mic/storage/install. -->
+         RECEIVE_BOOT_COMPLETED: connect-after-boot toggle only.
+         (No REQUEST_INSTALL_PACKAGES: update is notify-only,
+           item 11; the browser/system handles any download.)
+         ACCESS_LOCAL_NETWORK + QUERY_ALL_PACKAGES +
+           CHANGE_NETWORK_STATE: item 12 ten-permission PattNG
+           parity (authenticated LAN proxy / per-app visibility /
+           network-state change parity; normal permission).
+                  Nothing else: no location/contacts/SMS/mic/storage. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
+        android:minSdkVersion="34" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- QR import only; requested at runtime when the user taps
          Import from QR code, never at startup. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- QR from gallery: system picker grants access to the
+         chosen image only; no media/storage permission (v3.04). -->
     <!-- Connect-after-boot setting only; receiver checks the toggle. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- QUERY_ALL_PACKAGES: PattNG parity (item 12); per-app
+         picker visibility. Normal permission, no runtime
+         request. Play distribution needs a Permissions
+         Declaration; see docs/PLAY-RELEASE.md. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <!-- Per-app picker visibility: launcher apps only, no
-         QUERY_ALL_PACKAGES permission. -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-    </queries>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <!-- Android TV: leanback UI is supported but not required,
+         and TVs have no touchscreen. -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- No <queries> block: QUERY_ALL_PACKAGES stays (decided),
+         so the per-app picker needs no launcher fallback. -->
+    <!-- extractNativeLibs=true is required, not legacy
+             neglect: engine binaries (Aether/
+             Psiphon/Hysteria/bindshim) are exec'd
+             as child processes from nativeLibraryDir, which
+             only exists as real files when native libs are
+             extracted. Modern no-extract packaging would
+             leave them inside the APK and exec would fail;
+             migrating means running engines without exec,
+             which the current binaries cannot do. -->
     <application
+        android:name=".IcyApp"
         android:label="@string/app_name"
+        android:banner="@drawable/tv_banner"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
@@ -42,88 +85,150 @@
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@android:style/Theme.Material.NoActionBar" android:forceDarkAllowed="false"
+        android:localeConfig="@xml/locales_config">
         <activity android:name=".MainActivity" android:exported="true"
             android:launchMode="singleTop"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
-        <!-- Launcher icon variants: exactly one alias enabled at a
-             time, switched from Settings (real launcher icon change). -->
-        <activity-alias android:name=".IconClassic"
-            android:targetActivity=".MainActivity" android:exported="true"
-            android:enabled="true" android:label="@string/app_name"
-            android:icon="@mipmap/ic_launcher_classic"
-            android:roundIcon="@mipmap/ic_launcher_classic">
+            android:taskAffinity=""
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|locale|fontScale|density|screenLayout|smallestScreenSize|layoutDirection" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <activity-alias android:name=".IconBlue"
+            android:targetActivity=".MainActivity"
+            android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher_blue"
+            android:roundIcon="@mipmap/ic_launcher_blue_round"
+            android:enabled="true" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".IconAmoled"
+            android:targetActivity=".MainActivity"
+            android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher_amoled"
+            android:roundIcon="@mipmap/ic_launcher_amoled_round"
+            android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".IconTeal"
-            android:targetActivity=".MainActivity" android:exported="true"
-            android:enabled="false" android:label="@string/app_name"
+            android:targetActivity=".MainActivity"
+            android:label="@string/app_name"
             android:icon="@mipmap/ic_launcher_teal"
-            android:roundIcon="@mipmap/ic_launcher_teal">
+            android:roundIcon="@mipmap/ic_launcher_teal_round"
+            android:enabled="false" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
-        <activity-alias android:name=".IconMono"
-            android:targetActivity=".MainActivity" android:exported="true"
-            android:enabled="false" android:label="@string/app_name"
-            android:icon="@mipmap/ic_launcher_mono"
-            android:roundIcon="@mipmap/ic_launcher_mono">
+        <activity-alias android:name=".IconViolet"
+            android:targetActivity=".MainActivity"
+            android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher_violet"
+            android:roundIcon="@mipmap/ic_launcher_violet_round"
+            android:enabled="false" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
-        <activity-alias android:name=".IconAmber"
-            android:targetActivity=".MainActivity" android:exported="true"
-            android:enabled="false" android:label="@string/app_name"
-            android:icon="@mipmap/ic_launcher_amber"
-            android:roundIcon="@mipmap/ic_launcher_amber">
+        <activity-alias android:name=".IconRose"
+            android:targetActivity=".MainActivity"
+            android:label="@string/app_name"
+            android:icon="@mipmap/ic_launcher_rose"
+            android:roundIcon="@mipmap/ic_launcher_rose_round"
+            android:enabled="false" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity android:name=".QrScanActivity" android:exported="false"
-            android:screenOrientation="portrait" />
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|fontScale|density|locale|layoutDirection|smallestScreenSize|screenLayout"
+            android:resizeableActivity="true" /> <!-- batch6-20: large screen -->
+        <!-- Tasker/Locale plugin config: exported for the plugin
+             host; returns only an action + profile name/id bundle,
+             never profile links or secrets. -->
+        <activity android:name=".TaskerPluginConfigActivity"
+            android:exported="true"
+            android:label="@string/tasker_plugin_name">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.EDIT_SETTING" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <!-- icyng://install?url=<https-url> deeplink: validates
+             the https URL and forwards it to MainActivity for the
+             import preview/confirm flow; nothing auto-imports. -->
+        <activity android:name=".InstallLinkActivity"
+            android:exported="true"
+            android:label="@string/install_link_label"
+            android:excludeFromRecents="true"
+            android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="icyng" android:host="install" />
+            </intent-filter>
+            <!-- v2rayng://install-sub|install-config?url=<https>:
+                 same validated preview/confirm flow. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="v2rayng" android:host="install-sub" />
+                <data android:scheme="v2rayng" android:host="install-config" />
+            </intent-filter>
+        </activity>
         <receiver android:name=".IcyWidgetProvider" android:exported="true"
-            android:label="@string/widget_name_medium">
+            android:label="@string/widget_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider"
                 android:resource="@xml/widget_icyng_info" />
         </receiver>
-        <receiver android:name=".IcyWidgetProvider$Small" android:exported="true"
-            android:label="@string/widget_name_small">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data android:name="android.appwidget.provider"
-                android:resource="@xml/widget_icyng_small_info" />
-        </receiver>
-        <receiver android:name=".IcyWidgetProvider$Large" android:exported="true"
-            android:label="@string/widget_name_large">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data android:name="android.appwidget.provider"
-                android:resource="@xml/widget_icyng_large_info" />
-        </receiver>
-        <receiver android:name=".IcyWidgetProvider$XLarge" android:exported="true"
-            android:label="@string/widget_name_xlarge">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data android:name="android.appwidget.provider"
-                android:resource="@xml/widget_icyng_xlarge_info" />
-        </receiver>
         <!-- Widget toggle action: not exported, so other apps
              cannot toggle the VPN by broadcasting this action. -->
+        <!-- Tasker/Locale plugin fire receiver: exported for the
+             plugin host; bundles are validated and can only
+             start/stop/toggle the VPN or select an existing
+             profile by name/id. -->
+        <receiver android:name=".TaskerPluginReceiver"
+            android:exported="true"
+            android:label="@string/tasker_plugin_name">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.FIRE_SETTING" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".UpdateAlarmReceiver" android:exported="false" />
         <receiver android:name=".IcyWidgetActionReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="com.ali.icyng.TOGGLE" />
@@ -136,13 +241,15 @@
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>
+            <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
+                android:value="true" />
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="VPN tunnel for user-configured proxy servers" />
         </service>
         <service android:name=".IcyTileService"
             android:exported="true"
             android:label="@string/tile_label"
-            android:icon="@drawable/ic_stat_orbit"
+            android:icon="@drawable/ic_stat_icyng_idle"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -157,7 +264,11 @@
             android:exported="false" />
         <receiver android:name="com.ali.icyng.FreeConfigFetcher$FreeAlarmReceiver"
             android:exported="false" />
-            <receiver android:name=".BootReceiver" android:exported="true">
+            <!-- No directBootAware (reaudit 38): app data is
+             credential-encrypted and the VPN service is not
+             direct-boot aware, so connect-after-boot honestly
+             starts after first unlock via BOOT_COMPLETED. -->
+        <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

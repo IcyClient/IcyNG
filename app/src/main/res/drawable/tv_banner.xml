@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android TV banner (leanback), 320x180. Original vector in the
+     app's orbit motif; no bitmap asset needed. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#14223F"
+        android:pathData="M0,0h320v180h-320z"/>
+    <path android:strokeColor="#3B82F6" android:strokeWidth="6"
+        android:fillColor="#00000000"
+        android:pathData="M92,90 A68,68 0,0 1,228 90"/>
+    <path android:strokeColor="#14B8A6" android:strokeWidth="6"
+        android:fillColor="#00000000"
+        android:pathData="M228,90 A68,68 0,0 1,92 90"/>
+    <path android:fillColor="#2456C8"
+        android:pathData="M160,34a56,56 0,1 0,0.1 0z"/>
+    <path android:fillColor="#F59E0B"
+        android:pathData="M160,12a10,10 0,1 0,0.1 0z"/>
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="12"
+        android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M134,78 A30,30 0,1 0,186 78"/>
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="12"
+        android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M160,58v40"/>
+</vector>

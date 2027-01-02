@@ -1,5 +1,7 @@
 # IcyNG v1 — QA / Debug Report (2026-12-27)
 
+> Historical report only. Current status (v3.04 / vc33000, fix7 scope): 0 phone-closed and not phone-proven; libpsiphon rebuilt and measured 16KB-aligned on arm64-v8a/armeabi-v7a/x86_64 in fix6, real-phone evidence still open; app/gradle.lockfile still absent (build lane; dependency locking fails closed until then); F2 backup-restore limitation remains open; Root mode and Tor removed in fix6 with stored data preserved fail-closed; sing-box/TUIC/Naive/AnyTLS/ShadowTLS, standalone Psiphon, Clash YAML import and FLAG_SECURE removed in vc32700. PASS entries below are not evidence for the current build.
+
 > **v2.8 note:** entries below are historical (v2.7 and earlier). In v2.8 the scope became PattNG/PattN only and many features named below (Smart Connect, scanners, diagnostics, engines/update center, privacy card, HWID/renewal, urltest, combos, dnst) were deleted. See FEATURE-MATRIX.md.
 
 
@@ -14,7 +16,7 @@ are NOT verified here — no server was touched; synthetic/local tests only.
   VLESS XHTTP+REALITY (mode/path), Hysteria2+Salamander+pinSHA256 (pin preserved,
   allowInsecure never emitted), hy2:// alias, base64 subscription decode,
   TUN+DNS routing present in full config and absent in probe config, bad links rejected.
-- Core verification: AndroidLibXrayLite v26.12.22 libv2ray.aar
+- Core verification (historical, v1 era; superseded — current pinned core is AndroidLibXrayLite v26.12.30, libv2ray.aar 0fe8b144, see docs/CORE-UPDATE-CHECK-2026-12-31.md): AndroidLibXrayLite v26.12.22 libv2ray.aar
   SHA-256 6dd2e2a0d7a07713790b96109020667594db920153c5a0e924a7dbfa166330e0;
   Xray-core pseudo-version v1.260327.1-0.20261222153708 (from go.mod / native strings).
   Native arm64 lib contains mlkem, salamander, pinnedPeerCertSha256, xhttp,

@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- One resizable widget for every size (item 26):
+     1x1 through large, default 2x1, single picker entry.
+     API 31+ resizes the layout exactly; API <31 picks an
+     internal size-bucket layout in IcyWidgetProvider. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="250dp"
-    android:minHeight="110dp"
-    android:minResizeWidth="110dp"
-    android:minResizeHeight="80dp"
-    android:maxResizeWidth="420dp"
-    android:maxResizeHeight="320dp"
-    android:targetCellWidth="4"
-    android:targetCellHeight="2"
-    android:updatePeriodMillis="1800000"
+    android:minWidth="40dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="40dp"
+    android:minResizeHeight="40dp"
+    android:maxResizeWidth="640dp"
+    android:maxResizeHeight="640dp"
+    android:targetCellWidth="1"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="0"
     android:initialLayout="@layout/widget_icyng"
     android:previewLayout="@layout/widget_icyng"
-    android:previewImage="@mipmap/ic_launcher"
     android:description="@string/widget_desc"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen" />

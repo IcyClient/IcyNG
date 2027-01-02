@@ -17,8 +17,7 @@ use synthetic examples.
 
 ## Supported versions
 
-Only the latest published release is supported with security fixes.
-Pre-releases are test builds and are not final.
+Only the latest release is supported with security fixes.
 
 ## Response timeline
 

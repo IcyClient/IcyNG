@@ -1,4 +1,4 @@
-# IcyNG release staging (the reference project-style, no F-Droid)
+# IcyNG release staging (no F-Droid)
 
 Built on the Android side (this folder): signed+unsigned APKs
 for every ABI plus universal (internal line, same certificate
@@ -24,14 +24,15 @@ was made here):
 3. Export the matching public key as `public-key.asc`:
    `gpg --armor --export <key-id> > public-key.asc`
 4. Write `SHA256SUMS.txt` over the FINAL signed APKs (the
-   in-app updater verifies the downloaded APK against it;
+   users verify the downloaded APK against it manually
+   (update is notify-only, no in-app install);
    `SHA256SUMS-unsigned.txt` is staging-only and must not be
    uploaded as the signed sums).
 5. Upload to the GitHub Release: every APK, every `.apk.sig`,
    `SHA256SUMS.txt`, and `public-key.asc`. No F-Droid.
 6. Small updates go out as GitHub pre-releases, big updates as
    full releases; the app supports both (Check pre-release
-   toggle in the Update tab, fixed repo IcyClient/IcyNG).
+   toggle in the Update tab, fixed repo https://github.com/IcyClient/IcyNG).
 
 Not final / not phone-proven until real-device tests pass;
 publishing waits for Ali's confirmation.

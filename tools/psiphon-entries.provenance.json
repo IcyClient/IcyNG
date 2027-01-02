@@ -1,0 +1,8 @@
+{
+  "assetPath": "app/src/main/assets/psiphon/server-entries.txt",
+  "size": 1124925,
+  "sha256": "9416c6b5a6cf0280d67da55b31843ad652f3bf3810a8d4786558470f7cc7f1f1",
+  "origin": "https://s3.amazonaws.com/psiphon/web/mjr4-p23r-puwl/server_list_compressed",
+  "license": "Psiphon public bootstrap server list (signed AuthenticatedDataPackage, RSA-SHA256 signature verified against the Psiphon RemoteServerListSignaturePublicKey embedded in libaether)",
+  "sourceRevision": "server_list_compressed sha256 32d932c6b48ee000849dd5ddc7c4222ac44ea98ca60057057697b1d9a114a579 fetched 2027-01-01; decompressed package sha256 a5540ba4120903bb255029408d6ec2963b6e1a25dacb429e8e569917773063f7; 418 entries"
+}

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Icy blue-black widget card -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <corners android:radius="20dp"/>
-    <solid android:color="#0B1220"/>
-    <stroke android:width="1dp" android:color="#1D2B47"/>
+    <corners android:radius="22dp"/>
+    <gradient android:startColor="#0D1B33" android:centerColor="#0B1220"
+        android:endColor="#07101F" android:angle="315"/>
+    <stroke android:width="1dp" android:color="#24406E"/>
 </shape>

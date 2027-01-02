@@ -17,8 +17,8 @@
   and confirm exit 0 and the SAME certificate SHA-256 as the
   previous release. Also aapt2 dump badging: versionCode must
   be higher than the previous release
-  (current internal build: 3.04 = versionCode 30400).
+  (current internal build: 3.04 = versionCode 32800).
 - ABI: arm64-v8a for 64-bit ARM phones, armeabi-v7a for
   32-bit ARM, x86_64/x86 emulators, plain IcyNG-v<version>.apk is
-  universal. The in-app updater now detects the installed
-  variant + device hardware ABIs and offers that same variant.
+  universal. Update is notify-only: the app opens the
+  official release page and the user picks the same variant.

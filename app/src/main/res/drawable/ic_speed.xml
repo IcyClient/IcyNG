@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original speed-gauge icon, widened to fill the frame
+     (item 17) so it matches the app logo and Telegram
+     icon weight in the header. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#2EA6FF" android:strokeWidth="2.4"
+        android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M2.5,20 A10.5,10.5 0 1,1 21.5,20"/>
+    <path android:strokeColor="#2EA6FF" android:strokeWidth="2.4"
+        android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M12,16 L17.5,7.5"/>
+    <path android:fillColor="#2EA6FF"
+        android:pathData="M12,14.2 a1.9,1.9 0 1,0 0.01,0 Z"/>
+</vector>

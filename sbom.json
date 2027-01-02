@@ -11,7 +11,7 @@
       "licenses": [
         {
           "license": {
-            "id": "AGPL-3.0"
+            "id": "AGPL-3.0-only"
           }
         }
       ],
@@ -26,8 +26,8 @@
           "value": "libaether.so"
         },
         {
-          "name": "icyng:size",
-          "value": "19508984"
+          "name": "icyng:evidence",
+          "value": "pin"
         }
       ],
       "type": "library",
@@ -37,17 +37,81 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b6921388b87109837f2ee60504de6854259ae4276a085e4922f300e15e20ebcc"
+          "content": "ec3e1e20b965f6307f1ca15f878655f93685208b6885553480332c5139cb5217"
         }
       ],
       "licenses": [
         {
           "license": {
-            "id": "GPL-3.0"
+            "id": "MIT"
           }
         }
       ],
-      "name": "psiphon-tunnel-core (via Aether)",
+      "name": "Hysteria v1 client",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "arm64-v8a"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libhysteria1.so"
+        },
+        {
+          "name": "icyng:evidence",
+          "value": "pin"
+        }
+      ],
+      "type": "library",
+      "version": "1.3.5"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "945e8b1b721671dd94d7257dab6bc20812d6360987e71a883635567743618ef4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0-only"
+          }
+        }
+      ],
+      "name": "icybindshim (IcyNG)",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "arm64-v8a"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libicybindshim.so"
+        },
+        {
+          "name": "icyng:evidence",
+          "value": "pin"
+        }
+      ],
+      "type": "library",
+      "version": "bundled"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8363b11afdc909cbf82c128412c6d01a07cc84ca70a0f9f9eb50154de72b41f0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0-only"
+          }
+        }
+      ],
+      "name": "psiphon-tunnel-core (CluvexStudio fork, relinked)",
       "properties": [
         {
           "name": "icyng:abi",
@@ -58,44 +122,16 @@
           "value": "libpsiphon.so"
         },
         {
-          "name": "icyng:size",
-          "value": "23043224"
+          "name": "icyng:evidence",
+          "value": "pin"
+        },
+        {
+          "name": "icyng:source-commit",
+          "value": "83aa73b9b982e7421e00117f5b0c5aceb5dda452"
         }
       ],
       "type": "library",
-      "version": "bundled"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "960cd51101f59ebce8e6007a28b64a34ab1ab414a6c863b72e5b96b3b34701d6"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "GPL-3.0"
-          }
-        }
-      ],
-      "name": "sing-box",
-      "properties": [
-        {
-          "name": "icyng:abi",
-          "value": "arm64-v8a"
-        },
-        {
-          "name": "icyng:file",
-          "value": "libsingbox.so"
-        },
-        {
-          "name": "icyng:size",
-          "value": "74286872"
-        }
-      ],
-      "type": "library",
-      "version": "1.14.11"
+      "version": "83aa73b9b982e7421e00117f5b0c5aceb5dda452"
     },
     {
       "hashes": [
@@ -107,7 +143,7 @@
       "licenses": [
         {
           "license": {
-            "id": "AGPL-3.0"
+            "id": "AGPL-3.0-only"
           }
         }
       ],
@@ -122,8 +158,8 @@
           "value": "libaether.so"
         },
         {
-          "name": "icyng:size",
-          "value": "13843852"
+          "name": "icyng:evidence",
+          "value": "pin"
         }
       ],
       "type": "library",
@@ -133,17 +169,81 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "970015b85c363127e8b8380f8311847571837e188b3a82844fa28dc864598045"
+          "content": "f3e40f67abcbc23f12f065d80519466e6f0a1281327a96b587a89ae207cd0493"
         }
       ],
       "licenses": [
         {
           "license": {
-            "id": "GPL-3.0"
+            "id": "MIT"
           }
         }
       ],
-      "name": "psiphon-tunnel-core (via Aether)",
+      "name": "Hysteria v1 client",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "armeabi-v7a"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libhysteria1.so"
+        },
+        {
+          "name": "icyng:evidence",
+          "value": "pin"
+        }
+      ],
+      "type": "library",
+      "version": "1.3.5"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f9b39122a68adeee6718180c235f40594c46bc350bd7e8d77f917381f16308c5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0-only"
+          }
+        }
+      ],
+      "name": "icybindshim (IcyNG)",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "armeabi-v7a"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libicybindshim.so"
+        },
+        {
+          "name": "icyng:evidence",
+          "value": "pin"
+        }
+      ],
+      "type": "library",
+      "version": "bundled"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1108ad78addc895aaa822d933b341c32f26bc1c0cc0f767d2f09ae80337dfcb1"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0-only"
+          }
+        }
+      ],
+      "name": "psiphon-tunnel-core (CluvexStudio fork, relinked)",
       "properties": [
         {
           "name": "icyng:abi",
@@ -154,76 +254,16 @@
           "value": "libpsiphon.so"
         },
         {
-          "name": "icyng:size",
-          "value": "22387224"
+          "name": "icyng:evidence",
+          "value": "pin"
+        },
+        {
+          "name": "icyng:source-commit",
+          "value": "83aa73b9b982e7421e00117f5b0c5aceb5dda452"
         }
       ],
       "type": "library",
-      "version": "bundled"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "700f107db13f33d0d1f48a38fe0fb9420d74747af04f849857a70fb6125156c0"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "GPL-3.0"
-          }
-        }
-      ],
-      "name": "sing-box",
-      "properties": [
-        {
-          "name": "icyng:abi",
-          "value": "armeabi-v7a"
-        },
-        {
-          "name": "icyng:file",
-          "value": "libsingbox.so"
-        },
-        {
-          "name": "icyng:size",
-          "value": "69244620"
-        }
-      ],
-      "type": "library",
-      "version": "1.14.11"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "b14b26784181e6c27cf2b1a0314934f7ccdf9010b8e5eb23745678b3d681dec7"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "GPL-3.0"
-          }
-        }
-      ],
-      "name": "sing-box",
-      "properties": [
-        {
-          "name": "icyng:abi",
-          "value": "x86"
-        },
-        {
-          "name": "icyng:file",
-          "value": "libsingbox.so"
-        },
-        {
-          "name": "icyng:size",
-          "value": "70914276"
-        }
-      ],
-      "type": "library",
-      "version": "1.14.11"
+      "version": "83aa73b9b982e7421e00117f5b0c5aceb5dda452"
     },
     {
       "hashes": [
@@ -235,7 +275,7 @@
       "licenses": [
         {
           "license": {
-            "id": "AGPL-3.0"
+            "id": "AGPL-3.0-only"
           }
         }
       ],
@@ -250,8 +290,8 @@
           "value": "libaether.so"
         },
         {
-          "name": "icyng:size",
-          "value": "21557520"
+          "name": "icyng:evidence",
+          "value": "pin"
         }
       ],
       "type": "library",
@@ -261,17 +301,81 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4b96a64c247eba012303dbe49a9661e9ecd9029aae26d28a8ca8d5ffb3aa612b"
+          "content": "6d39ea1b2357610c3e961d8aa535c8258d418b8bdd308f6c71383f0cafaba403"
         }
       ],
       "licenses": [
         {
           "license": {
-            "id": "GPL-3.0"
+            "id": "MIT"
           }
         }
       ],
-      "name": "psiphon-tunnel-core (via Aether)",
+      "name": "Hysteria v1 client",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "x86_64"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libhysteria1.so"
+        },
+        {
+          "name": "icyng:evidence",
+          "value": "pin"
+        }
+      ],
+      "type": "library",
+      "version": "1.3.5"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "16ca9bc6a7da54fc7635ac63de114515cf79349e88f901494a31d71dbdab92a8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0-only"
+          }
+        }
+      ],
+      "name": "icybindshim (IcyNG)",
+      "properties": [
+        {
+          "name": "icyng:abi",
+          "value": "x86_64"
+        },
+        {
+          "name": "icyng:file",
+          "value": "libicybindshim.so"
+        },
+        {
+          "name": "icyng:evidence",
+          "value": "pin"
+        }
+      ],
+      "type": "library",
+      "version": "bundled"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c81ccd01a68f17441e5d64ece82c9e9d30b2e3c23998ed941d6784d89a091bf9"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0-only"
+          }
+        }
+      ],
+      "name": "psiphon-tunnel-core (CluvexStudio fork, relinked)",
       "properties": [
         {
           "name": "icyng:abi",
@@ -282,57 +386,59 @@
           "value": "libpsiphon.so"
         },
         {
-          "name": "icyng:size",
-          "value": "24708472"
+          "name": "icyng:evidence",
+          "value": "pin"
+        },
+        {
+          "name": "icyng:source-commit",
+          "value": "83aa73b9b982e7421e00117f5b0c5aceb5dda452"
         }
       ],
       "type": "library",
-      "version": "bundled"
+      "version": "83aa73b9b982e7421e00117f5b0c5aceb5dda452"
     },
     {
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c135b97e52777769438479c99b9b315dec8baf56b29f7d3aec70d1ba5fcf8ea7"
+          "content": "1bbdf035cf1185bcff63a3c8396b4949cff8cf385023d3f4d16dff786902ad34"
         }
       ],
       "licenses": [
         {
           "license": {
-            "id": "GPL-3.0"
+            "id": "MIT"
           }
         }
       ],
-      "name": "sing-box",
+      "name": "hev-socks5-tunnel",
       "properties": [
         {
-          "name": "icyng:abi",
-          "value": "x86_64"
+          "name": "icyng:file",
+          "value": "app/libs/hev-socks5-tunnel.aar"
         },
         {
-          "name": "icyng:file",
-          "value": "libsingbox.so"
+          "name": "icyng:evidence",
+          "value": "file"
         },
         {
           "name": "icyng:size",
-          "value": "79266968"
+          "value": "625470"
         }
       ],
       "type": "library",
-      "version": "1.14.11"
+      "version": "2.21.0"
     },
     {
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b3de4fd0ba66d2d4a0cff38cb9cf3e2e4a4bafd372106be0cc04d4bf1b7826b8"
+          "content": "0fe8b1443d95279971128b66e5973e4e1dc88e3a7f68bcd896006d9afe9d7309"
         }
       ],
       "licenses": [
         {
-          "license": {
-            "id": "LGPL-3.0/MPL-2.0"
-          }
+          "expression": "LGPL-3.0-only AND MPL-2.0"
         }
       ],
       "name": "AndroidLibXrayLite / Xray-core",
@@ -342,18 +448,22 @@
           "value": "app/libs/libv2ray.aar"
         },
         {
+          "name": "icyng:evidence",
+          "value": "file"
+        },
+        {
           "name": "icyng:size",
-          "value": "61760651"
+          "value": "61716130"
         }
       ],
       "type": "library",
-      "version": "26.12.27"
+      "version": "26.12.30"
     },
     {
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82"
+          "content": "79f35eddfe9d72b3a0c84324a712d6fd4c14263e34cff15cb2ab1f3fad6e5392"
         }
       ],
       "licenses": [
@@ -370,22 +480,152 @@
           "value": "app/libs/zxing-core.jar"
         },
         {
+          "name": "icyng:evidence",
+          "value": "file"
+        },
+        {
           "name": "icyng:size",
-          "value": "607650"
+          "value": "630132"
         }
       ],
       "type": "library",
-      "version": "3.5.3"
+      "version": "3.6.0"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b69fd4c680b8f3f225feabcc655a2c585d97627b8f5f5c0f9985e894069f3a56"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "OFL-1.1"
+          }
+        }
+      ],
+      "name": "Vazirmatn Regular",
+      "properties": [
+        {
+          "name": "icyng:file",
+          "value": "app/src/main/res/font/vazirmatn_regular.ttf"
+        },
+        {
+          "name": "icyng:size",
+          "value": "122752"
+        },
+        {
+          "name": "icyng:evidence",
+          "value": "file"
+        }
+      ],
+      "type": "library",
+      "version": "bundled"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f635fdbea28f265de395ba83b4b1570dcf2f58d13c65469e61903b1c2d2ae723"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "OFL-1.1"
+          }
+        }
+      ],
+      "name": "Vazirmatn Bold",
+      "properties": [
+        {
+          "name": "icyng:file",
+          "value": "app/src/main/res/font/vazirmatn_bold.ttf"
+        },
+        {
+          "name": "icyng:size",
+          "value": "123036"
+        },
+        {
+          "name": "icyng:evidence",
+          "value": "file"
+        }
+      ],
+      "type": "library",
+      "version": "bundled"
+    },
+    {
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "Kotlin standard library",
+      "properties": [
+        {
+          "name": "icyng:file",
+          "value": "kotlin-stdlib (dexed, not a file)"
+        },
+        {
+          "name": "icyng:evidence",
+          "value": "pin"
+        }
+      ],
+      "type": "library",
+      "version": "2.5.0"
+    },
+    {
+      "description": "Signed Psiphon bootstrap server entries shipped as app/src/main/assets/psiphon/server-entries.txt; origin https://s3.amazonaws.com/psiphon/web/mjr4-p23r-puwl/server_list_compressed",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9416c6b5a6cf0280d67da55b31843ad652f3bf3810a8d4786558470f7cc7f1f1"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "Psiphon public bootstrap server list (signed AuthenticatedDataPackage, RSA-SHA256 signature verified against the Psiphon RemoteServerListSignaturePublicKey embedded in libaether)"
+          }
+        }
+      ],
+      "name": "Psiphon public bootstrap server entries",
+      "properties": [
+        {
+          "name": "icyng:file",
+          "value": "app/src/main/assets/psiphon/server-entries.txt"
+        },
+        {
+          "name": "icyng:size",
+          "value": "1124925"
+        },
+        {
+          "name": "icyng:evidence",
+          "value": "file"
+        }
+      ],
+      "type": "data",
+      "version": "server_list_compressed"
     }
   ],
   "metadata": {
     "component": {
       "name": "IcyNG",
-      "type": "application"
+      "type": "application",
+      "version": "3.21"
     },
+    "properties": [
+      {
+        "name": "icyng:sbom-basis",
+        "value": "source-tree pins (app/build.gradle jniPins/archivePins); binaries not in the source tree, sizes not invented; regenerate without --pins per build"
+      }
+    ],
     "tools": [
       {
-        "name": "tools/generate-sbom.py"
+        "name": "tools/generate-sbom.py --pins"
       }
     ]
   },

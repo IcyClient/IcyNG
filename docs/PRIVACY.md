@@ -38,7 +38,8 @@ of its own and the developer receives none of your traffic.
 - Notifications: to show connection status and the stop action.
 - Camera: QR import only, requested at runtime on tap.
 - Boot completed: connect-after-boot toggle only.
-- Install packages: verified in-app update install only.
+- No install-packages permission: update is notify-only and
+  opens the release page in the browser.
 
 ## Your control
 

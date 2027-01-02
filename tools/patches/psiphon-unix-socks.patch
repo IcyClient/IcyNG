@@ -1,0 +1,548 @@
+diff --git a/psiphon/httpProxy.go b/psiphon/httpProxy.go
+index b810fdf..1a19a2c 100644
+--- a/psiphon/httpProxy.go
++++ b/psiphon/httpProxy.go
+@@ -160,8 +160,16 @@ func NewHttpProxy(
+ 		Jar:       nil,
+ 	}
+ 
++	// IcyNG patch: with ICY_UNIX_DIR the listener is a Unix
++	// socket; report the actually-bound synthetic port and
++	// a loopback IP instead of failing SplitHostPort.
+ 	proxyIP, proxyPortString, _ := net.SplitHostPort(listener.Addr().String())
+ 	proxyPort, _ := strconv.Atoi(proxyPortString)
++	if proxyPort == 0 {
++		proxyPort = icyBoundListenerPort(
++			listener, config.LocalHttpProxyPort)
++		proxyIP = "127.0.0.1"
++	}
+ 
+ 	proxy = &HttpProxy{
+ 		config:                 config,
+diff --git a/psiphon/net_android_linux.go b/psiphon/net_android_linux.go
+index 5820449..e462c81 100644
+--- a/psiphon/net_android_linux.go
++++ b/psiphon/net_android_linux.go
+@@ -23,7 +23,12 @@
+ package psiphon
+ 
+ import (
++	"crypto/rand"
++	"fmt"
++	"math/big"
+ 	"net"
++	"os"
++	"path/filepath"
+ 	"strconv"
+ 	"unsafe"
+ 
+@@ -53,7 +58,98 @@ func setSocketBPF(BPFProgramInstructions []bpf.RawInstruction, socketFD int) err
+ func setAdditionalSocketOptions(_ int) {
+ }
+ 
++// IcyNG patch (tools/patches/psiphon-unix-socks.patch):
++// with ICY_UNIX_DIR set, the local proxy listener binds a
++// Unix socket tcp-<port>.sock in that app-private
++// directory instead of loopback TCP, so no
++// unauthenticated loopback listener exists. The parent
++// engine dials the socket path (its bind shim maps the
++// loopback connect onto it). With the env var set,
++// everything is fail-closed: a non-loopback or
++// unparseable listenIP, an invalid directory, an overlong
++// sun_path, or an out-of-range port is rejected outright
++// instead of falling back to a real TCP listener (which
++// for 0.0.0.0 would be an unauthenticated SOCKS proxy on
++// all interfaces); an existing socket file is never
++// removed or stolen (EADDRINUSE surfaces; a port-0 bind
++// retries a fresh synthetic port); a chmod failure
++// aborts and unlinks only the socket just created.
++// Set-but-empty/invalid/relative/symlinked ICY_UNIX_DIR
++// (LookupEnv) is rejected, never an upstream fallback.
++// Without the env var, behavior is upstream.
++func icyUnixStreamListener(listenIP string, port int) (net.Listener, bool, error) {
++	dir, dirErr := icyValidatedUnixDir()
++	if dirErr != nil {
++		return nil, false, errors.Trace(dirErr)
++	}
++	ip := net.ParseIP(listenIP)
++	if ip == nil || !ip.IsLoopback() {
++		return nil, false, errors.TraceNew(
++			"non-loopback listen address " + listenIP +
++				" rejected with ICY_UNIX_DIR set; refusing TCP fallback")
++	}
++	if port < 0 || port > 65535 {
++		return nil, false, errors.TraceNew(
++			"invalid listen port with ICY_UNIX_DIR set; refusing TCP fallback")
++	}
++	for attempt := 0; attempt < 64; attempt++ {
++		boundPort := port
++		if boundPort == 0 {
++			n, err := rand.Int(rand.Reader, big.NewInt(12232))
++			if err != nil {
++				return nil, false, errors.Trace(err)
++			}
++			boundPort = 32768 + int(n.Int64())
++		}
++		path := filepath.Join(dir,
++			fmt.Sprintf("tcp-%d.sock", boundPort))
++		if len(path) > 107 {
++			return nil, false, errors.TraceNew(
++				"unix socket path too long; refusing TCP fallback")
++		}
++		// No pre-remove: an existing file (live or stale)
++		// makes the bind fail EADDRINUSE instead of being
++		// stolen. Port-0 retries a fresh synthetic port.
++		listener, err := net.Listen("unix", path)
++		if err != nil {
++			if port == 0 && IsAddressInUseError(err) {
++				continue
++			}
++			return nil, IsAddressInUseError(err), errors.Trace(err)
++		}
++		if unixListener, ok := listener.(*net.UnixListener); ok {
++			// The wrapper unlinks identity-checked;
++			// Go's unlink-on-close is by name only.
++			unixListener.SetUnlinkOnClose(false)
++		}
++		wrapped := &icyUnixListener{
++			Listener: listener, path: path}
++		bound, err := icySocketFileInfo(path)
++		if err != nil {
++			_ = wrapped.Close()
++			return nil, false, errors.Trace(err)
++		}
++		wrapped.bound = bound
++		if err := os.Chmod(path, 0600); err != nil {
++			_ = wrapped.Close() // unlinks our fresh socket
++			return nil, false, errors.Trace(err)
++		}
++		if info, err := icySocketFileInfo(path); err != nil ||
++			!os.SameFile(bound, info) {
++			_ = wrapped.Close()
++			return nil, false, errors.TraceNew(
++				"unix listener path replaced after bind")
++		}
++		return wrapped, false, nil
++	}
++	return nil, true, errors.TraceNew(
++		"cannot bind unix stream listener; refusing TCP fallback")
++}
++
+ func makeLocalProxyListener(listenIP string, port int) (net.Listener, bool, error) {
++	if icyUnixDirPresent() {
++		return icyUnixStreamListener(listenIP, port)
++	}
+ 	listener, err := net.Listen("tcp", net.JoinHostPort(listenIP, strconv.Itoa(port)))
+ 	if err != nil {
+ 		return nil, IsAddressInUseError(err), errors.Trace(err)
+diff --git a/psiphon/socksProxy.go b/psiphon/socksProxy.go
+index 99bab7c..0b120e2 100644
+--- a/psiphon/socksProxy.go
++++ b/psiphon/socksProxy.go
+@@ -22,6 +22,8 @@ package psiphon
+ import (
+ 	"crypto/subtle"
+ 	"net"
++	"path/filepath"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ 
+@@ -85,7 +87,13 @@ func NewSocksProxy(
+ 	}
+ 	proxy.serveWaitGroup.Add(1)
+ 	go proxy.serve()
+-	NoticeListeningSocksProxyPort(proxy.listener.Addr().(*net.TCPAddr).Port)
++	// IcyNG patch: the listener may be a Unix socket
++	// (ICY_UNIX_DIR, possibly on a synthetic port chosen
++	// for a configured port 0); report the actually-bound
++	// port parsed from the socket name, never a stale
++	// configured value.
++	NoticeListeningSocksProxyPort(
++		icyBoundListenerPort(listener, config.LocalSocksProxyPort))
+ 	return proxy, nil
+ }
+ 
+@@ -192,3 +200,28 @@ loop:
+ 	}
+ 	NoticeInfo("SOCKS proxy stopped")
+ }
++
++// IcyNG patch: actually-bound local proxy port. TCP
++// listeners report their port; Unix listeners
++// (tcp-<port>.sock) report the synthetic port in the
++// socket name; anything else falls back.
++func icyBoundListenerPort(listener net.Listener, fallback int) int {
++	addr := listener.Addr()
++	if tcpAddr, ok := addr.(*net.TCPAddr); ok {
++		return tcpAddr.Port
++	}
++	if unixAddr, ok := addr.(*net.UnixAddr); ok {
++		name := filepath.Base(unixAddr.Name)
++		if strings.HasPrefix(name, "tcp-") &&
++			strings.HasSuffix(name, ".sock") {
++			if port, err := strconv.Atoi(
++				strings.TrimSuffix(
++					strings.TrimPrefix(name, "tcp-"),
++					".sock")); err == nil &&
++				port > 0 && port <= 65535 {
++				return port
++			}
++		}
++	}
++	return fallback
++}
+diff --git a/psiphon/socksProxyUDP.go b/psiphon/socksProxyUDP.go
+index 3a60dba..415d503 100644
+--- a/psiphon/socksProxyUDP.go
++++ b/psiphon/socksProxyUDP.go
+@@ -20,9 +20,17 @@
+ package psiphon
+ 
+ import (
++	"crypto/rand"
++	stderrors "errors"
++	"fmt"
+ 	"io"
++	"math/big"
+ 	"net"
++	"os"
++	"path/filepath"
++	"reflect"
+ 	"sync"
++	"syscall"
+ 	"time"
+ 
+ 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon/common/errors"
+@@ -39,6 +47,216 @@ const (
+ 	socksUDPDNSFlowIdleTimeout = 30 * time.Second
+ )
+ 
++// IcyNG patch (tools/patches/psiphon-unix-socks.patch):
++// with ICY_UNIX_DIR set, the UDP-associate relay binds a
++// Unix datagram socket udp-<port>.sock in that
++// app-private directory instead of loopback UDP; the
++// synthetic port in the associate reply names the socket
++// file. Fail-closed like the stream listener: an invalid
++// directory or overlong sun_path aborts instead of
++// falling back to real UDP, an existing socket file is
++// never removed or stolen (the random name is skipped on
++// EADDRINUSE only; any other bind error aborts), a chmod
++// failure aborts and unlinks only the socket just
++// created, and the relay wrapper unlinks its socket
++// file (inode-checked) when the association closes --
++// Go's SetUnlinkOnClose exists only on *net.UnixListener,
++// not on the datagram *net.UnixConn. Without the
++// env var, behavior is upstream.
++type socksUDPRelayConn interface {
++	ReadFrom([]byte) (int, net.Addr, error)
++	WriteTo([]byte, net.Addr) (int, error)
++	Close() error
++}
++
++func icyUnixDatagramRelay() (socksUDPRelayConn, int, error) {
++	dir, err := icyValidatedUnixDir()
++	if err != nil {
++		return nil, 0, err
++	}
++	for i := 0; i < 64; i++ {
++		// Relay synthetic ports: 32768-44999, disjoint
++		// from the bind shim's peer/own namespaces.
++		n, err := rand.Int(rand.Reader, big.NewInt(12232))
++		if err != nil {
++			return nil, 0, err
++		}
++		port := 32768 + int(n.Int64())
++		path := filepath.Join(dir, fmt.Sprintf("udp-%d.sock", port))
++		if len(path) > 107 {
++			return nil, 0, stderrors.New(
++				"unix socket path too long; refusing UDP fallback")
++		}
++		// No pre-remove: an occupied name is skipped on
++		// EADDRINUSE only, never stolen; any other bind
++		// error is fail-closed.
++		conn, err := net.ListenUnixgram("unixgram",
++			&net.UnixAddr{Name: path, Net: "unixgram"})
++		if err != nil {
++			if stderrors.Is(err, syscall.EADDRINUSE) {
++				continue
++			}
++			return nil, 0, err
++		}
++		wrapped := &icyUnixDatagramConn{
++			UnixConn: conn, path: path}
++		bound, err := icySocketFileInfo(path)
++		if err != nil {
++			// Stat failure after bind: fail closed and
++			// remove the just-bound socket, never leak
++			// an unverifiable relay file.
++			_ = wrapped.Close()
++			return nil, 0, fmt.Errorf(
++				"unix datagram relay identity: %w", err)
++		}
++		wrapped.bound = bound
++		if err := os.Chmod(path, 0600); err != nil {
++			_ = wrapped.Close() // unlinks our fresh socket
++			return nil, 0, fmt.Errorf(
++				"unix datagram relay chmod: %w", err)
++		}
++		if info, err := icySocketFileInfo(path); err != nil ||
++			!os.SameFile(bound, info) {
++			_ = wrapped.Close()
++			return nil, 0, stderrors.New(
++				"unix datagram relay path replaced after bind")
++		}
++		return wrapped, port, nil
++	}
++	return nil, 0, stderrors.New("cannot bind unix datagram relay")
++}
++
++// icyUnixDatagramConn wraps the relay UnixConn so Close
++// unlinks the socket file it created. (Go's
++// SetUnlinkOnClose exists only on *net.UnixListener, not
++// on the datagram *net.UnixConn, whose Close leaves the
++// file behind.) The unlink is inode-checked: a replaced
++// file at the same path is never deleted.
++type icyUnixDatagramConn struct {
++	*net.UnixConn
++	path      string
++	bound     os.FileInfo
++	closeOnce sync.Once
++	closeErr  error
++}
++
++// Close closes the socket first, then unlinks only its
++// own socket file (identity-checked; a replacement is
++// never deleted). Idempotent: repeat calls return the
++// first result.
++func (c *icyUnixDatagramConn) Close() error {
++	c.closeOnce.Do(func() {
++		c.closeErr = c.UnixConn.Close()
++		icyRemoveOwnSocket(c.path, c.bound)
++	})
++	return c.closeErr
++}
++
++// icyUnixDirPresent reports whether ICY_UNIX_DIR is set at
++// all (LookupEnv, not Getenv): set-but-empty/invalid must
++// fail closed, never fall back to upstream TCP/UDP. Only
++// a genuinely unset variable means upstream behavior.
++func icyUnixDirPresent() bool {
++	_, ok := os.LookupEnv("ICY_UNIX_DIR")
++	return ok
++}
++
++// icyValidatedUnixDir validates a set ICY_UNIX_DIR:
++// non-empty, absolute, an existing directory, not a
++// symlink (Lstat, no-follow), owned by this uid where
++// the platform exposes it, and no group/other permission
++// bits (the app creates it 0700). Any violation is an
++// error; callers refuse the TCP/UDP fallback.
++func icyValidatedUnixDir() (string, error) {
++	dir, ok := os.LookupEnv("ICY_UNIX_DIR")
++	if !ok {
++		return "", stderrors.New("ICY_UNIX_DIR not set")
++	}
++	if dir == "" || !filepath.IsAbs(dir) {
++		return "", stderrors.New(
++			"ICY_UNIX_DIR is empty or relative; refusing fallback")
++	}
++	info, err := os.Lstat(dir)
++	if err != nil || !info.IsDir() ||
++		info.Mode()&os.ModeSymlink != 0 {
++		return "", stderrors.New(
++			"ICY_UNIX_DIR is not a usable directory; refusing fallback")
++	}
++	if info.Mode().Perm()&0077 != 0 {
++		return "", stderrors.New(
++			"ICY_UNIX_DIR is group/other accessible; refusing fallback")
++	}
++	// Owner check where feasible: unix Stat_t exposes Uid;
++	// reflection keeps this file portable. A platform
++	// without Uid (or Getuid) skips only this sub-check.
++	if uid := os.Getuid(); uid >= 0 {
++		if sys := reflect.ValueOf(info.Sys()); sys.IsValid() &&
++			sys.Kind() == reflect.Pointer && !sys.IsNil() {
++			if f := sys.Elem().FieldByName("Uid"); f.IsValid() &&
++				f.Kind() >= reflect.Uint && f.Kind() <= reflect.Uint64 &&
++				int(f.Uint()) != uid {
++				return "", stderrors.New(
++					"ICY_UNIX_DIR owned by another uid; refusing fallback")
++			}
++		}
++	}
++	return dir, nil
++}
++
++// icySocketFileInfo captures the identity (dev+ino via
++// os.SameFile) of the socket file just bound at path.
++// Failure is fail-closed for the caller: without identity
++// the file can neither be chmod-verified nor safely
++// unlinked later.
++func icySocketFileInfo(path string) (os.FileInfo, error) {
++	info, err := os.Lstat(path)
++	if err != nil {
++		return nil, err
++	}
++	if info.Mode()&os.ModeSocket == 0 {
++		return nil, stderrors.New(
++			"bound unix path is not a socket file")
++	}
++	return info, nil
++}
++
++// icyRemoveOwnSocket unlinks path only when it is still
++// the captured socket file. With no captured identity
++// (identity capture itself failed right after bind) it
++// removes a socket file at path: that is the file this
++// process just bound, barring a same-uid race inside the
++// validated 0700 directory.
++func icyRemoveOwnSocket(path string, bound os.FileInfo) {
++	info, err := os.Lstat(path)
++	if err != nil || info.Mode()&os.ModeSocket == 0 {
++		return
++	}
++	if bound == nil || os.SameFile(bound, info) {
++		_ = os.Remove(path)
++	}
++}
++
++// icyUnixListener wraps a Unix stream listener so Close
++// closes first, then unlinks only its own socket file
++// (identity-checked), and is idempotent. Go's
++// SetUnlinkOnClose unlinks by name with no identity
++// check, so it is disabled and replaced by this.
++type icyUnixListener struct {
++	net.Listener
++	path      string
++	bound     os.FileInfo
++	closeOnce sync.Once
++	closeErr  error
++}
++
++func (l *icyUnixListener) Close() error {
++	l.closeOnce.Do(func() {
++		l.closeErr = l.Listener.Close()
++		icyRemoveOwnSocket(l.path, l.bound)
++	})
++	return l.closeErr
++}
++
+ // socksUDPAssociation relays datagrams between a SOCKS5 UDP ASSOCIATE client
+ // and tunneled UDP flows.
+ //
+@@ -48,10 +266,10 @@ const (
+ type socksUDPAssociation struct {
+ 	proxy       *SocksProxy
+ 	controlConn *socks.SocksConn
+-	udpConn     *net.UDPConn
++	udpConn     socksUDPRelayConn
+ 
+ 	clientAddrMutex sync.Mutex
+-	clientAddr      *net.UDPAddr
++	clientAddr      net.Addr
+ 
+ 	flowsMutex  sync.Mutex
+ 	flows       map[string]*socksUDPFlow
+@@ -101,10 +319,31 @@ func (proxy *SocksProxy) handleUDPAssociate(controlConn *socks.SocksConn) error
+ 		listenIP = localAddr.IP
+ 	}
+ 
+-	udpConn, err := net.ListenUDP("udp", &net.UDPAddr{IP: listenIP, Port: 0})
+-	if err != nil {
+-		_ = controlConn.RejectReason(byte(socks.SocksRepGeneralFailure))
+-		return errors.Trace(err)
++	var udpConn socksUDPRelayConn
++	var relayAddr *net.UDPAddr
++	if icyUnixDirPresent() {
++		// Fail-closed: a non-loopback relay address is
++		// rejected instead of binding real UDP.
++		if !listenIP.IsLoopback() {
++			_ = controlConn.RejectReason(byte(socks.SocksRepGeneralFailure))
++			return errors.TraceNew(
++				"non-loopback UDP relay address rejected with ICY_UNIX_DIR set; refusing UDP fallback")
++		}
++		unixConn, relayPort, err := icyUnixDatagramRelay()
++		if err != nil {
++			_ = controlConn.RejectReason(byte(socks.SocksRepGeneralFailure))
++			return errors.Trace(err)
++		}
++		udpConn = unixConn
++		relayAddr = &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: relayPort}
++	} else {
++		realUDP, err := net.ListenUDP("udp", &net.UDPAddr{IP: listenIP, Port: 0})
++		if err != nil {
++			_ = controlConn.RejectReason(byte(socks.SocksRepGeneralFailure))
++			return errors.Trace(err)
++		}
++		udpConn = realUDP
++		relayAddr = realUDP.LocalAddr().(*net.UDPAddr)
+ 	}
+ 
+ 	association := &socksUDPAssociation{
+@@ -119,16 +358,18 @@ func (proxy *SocksProxy) handleUDPAssociate(controlConn *socks.SocksConn) error
+ 	// A non-wildcard address and port in the request indicates the address the
+ 	// client will send datagrams from. Otherwise the client address is latched
+ 	// from the first datagram received.
+-	if requestedAddr, err := net.ResolveUDPAddr("udp", controlConn.Req.Target); err == nil &&
+-		requestedAddr.IP != nil &&
+-		!requestedAddr.IP.IsUnspecified() &&
+-		requestedAddr.Port != 0 {
+-		association.clientAddr = requestedAddr
++	if !icyUnixDirPresent() {
++		if requestedAddr, err := net.ResolveUDPAddr("udp", controlConn.Req.Target); err == nil &&
++			requestedAddr.IP != nil &&
++			!requestedAddr.IP.IsUnspecified() &&
++			requestedAddr.Port != 0 {
++			association.clientAddr = requestedAddr
++		}
+ 	}
+ 
+ 	defer association.stop()
+ 
+-	err = controlConn.GrantUDPAssociate(udpConn.LocalAddr().(*net.UDPAddr))
++	err := controlConn.GrantUDPAssociate(relayAddr)
+ 	if err != nil {
+ 		return errors.Trace(err)
+ 	}
+@@ -183,7 +424,7 @@ func (association *socksUDPAssociation) relayUpstream() {
+ 	buffer := make([]byte, socksUDPMaxDatagramSize)
+ 
+ 	for {
+-		n, sourceAddr, err := association.udpConn.ReadFromUDP(buffer)
++		n, sourceAddr, err := association.udpConn.ReadFrom(buffer)
+ 		if err != nil {
+ 			if !association.isStopped() {
+ 				NoticeLocalProxyError(_SOCKS_PROXY_TYPE, errors.Trace(err))
+@@ -231,7 +472,7 @@ func (association *socksUDPAssociation) relayUpstream() {
+ 	}
+ }
+ 
+-func (association *socksUDPAssociation) checkClientAddr(sourceAddr *net.UDPAddr) bool {
++func (association *socksUDPAssociation) checkClientAddr(sourceAddr net.Addr) bool {
+ 
+ 	association.clientAddrMutex.Lock()
+ 	defer association.clientAddrMutex.Unlock()
+@@ -241,11 +482,10 @@ func (association *socksUDPAssociation) checkClientAddr(sourceAddr *net.UDPAddr)
+ 		return true
+ 	}
+ 
+-	return association.clientAddr.Port == sourceAddr.Port &&
+-		association.clientAddr.IP.Equal(sourceAddr.IP)
++	return association.clientAddr.String() == sourceAddr.String()
+ }
+ 
+-func (association *socksUDPAssociation) getClientAddr() *net.UDPAddr {
++func (association *socksUDPAssociation) getClientAddr() net.Addr {
+ 	association.clientAddrMutex.Lock()
+ 	defer association.clientAddrMutex.Unlock()
+ 	return association.clientAddr
+@@ -391,7 +631,7 @@ func (association *socksUDPAssociation) relayDownstream(flow *socksUDPFlow) {
+ 			continue
+ 		}
+ 
+-		_, err = association.udpConn.WriteToUDP(datagram, clientAddr)
++		_, err = association.udpConn.WriteTo(datagram, clientAddr)
+ 		if err != nil {
+ 			if association.isStopped() {
+ 				return

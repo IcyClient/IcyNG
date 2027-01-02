@@ -28,6 +28,8 @@ app/build/
 captures/
 .externalNativeBuild/
 .cxx/
+__pycache__/
+*.pyc
 
 # === Bundled core binaries (fetch per CREDITS.md / README) ===
 app/libs/*.aar

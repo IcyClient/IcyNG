@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Round launcher icon is the same artwork as the square
+         icon; alias it instead of shipping five duplicate PNGs
+         plus a duplicate adaptive-icon XML (vc33000 fix1
+         package/build defect pass). -->
+    <item name="ic_launcher_round" type="mipmap">@mipmap/ic_launcher</item>
+</resources>

@@ -1,0 +1,461 @@
+diff --git a/app/socks5/server.go b/app/socks5/server.go
+index 11cc7bc..f3982b7 100644
+--- a/app/socks5/server.go
++++ b/app/socks5/server.go
+@@ -1,10 +1,16 @@
+ package socks5
+ 
+ import (
++	"crypto/rand"
+ 	"encoding/binary"
+ 	"errors"
+ 	"fmt"
++	"math/big"
++	"os"
++	"path/filepath"
+ 	"strconv"
++	"sync"
++	"syscall"
+ 
+ 	"github.com/apernet/hysteria/core/acl"
+ 	"github.com/apernet/hysteria/core/cs"
+@@ -19,7 +25,246 @@ import (
+ 	"github.com/txthinking/socks5"
+ )
+ 
+-const udpBufferSize = 4096
++// IcyNG patch: 65535, not upstream 4096 -- a SOCKS UDP
++// datagram (header + payload) can be up to 65535 bytes,
++// and a 4096 buffer silently truncated larger datagrams
++// on both relay directions (both use this constant).
++const udpBufferSize = 65535
++
++// IcyNG patch (tools/patches/hysteria1-unix-socks.patch):
++// when ICY_UNIX_DIR is set, the SOCKS listener and its UDP
++// relay bind Unix sockets in that app-private directory
++// (tcp-<port>.sock / udp-<port>.sock) instead of loopback
++// TCP/UDP, so no unauthenticated loopback listener exists.
++// The port in the UDP-associate reply names the datagram
++// socket file. Without the env var, behavior is upstream.
++// With it set, everything is fail-closed: an existing socket
++// file is never removed or stolen (EADDRINUSE surfaces / the
++// random relay name is skipped), a chmod failure aborts, and
++// a non-loopback listen address is rejected outright instead
++// of falling back to a real TCP listener. Set-but-empty/
++// invalid/relative/symlinked ICY_UNIX_DIR (LookupEnv) is
++// likewise rejected; only unset means upstream.
++// icyUnixDirPresent reports whether ICY_UNIX_DIR is set
++// at all (LookupEnv): set-but-empty/invalid fails closed,
++// never an upstream TCP/UDP fallback. Only unset means
++// upstream behavior.
++func icyUnixDirPresent() bool {
++	_, ok := os.LookupEnv("ICY_UNIX_DIR")
++	return ok
++}
++
++// icyValidatedUnixDir validates a set ICY_UNIX_DIR:
++// non-empty, absolute, existing directory, not a symlink
++// (Lstat no-follow), owned by this uid, no group/other
++// permission bits (app creates it 0700).
++func icyValidatedUnixDir() (string, error) {
++	dir, ok := os.LookupEnv("ICY_UNIX_DIR")
++	if !ok {
++		return "", errors.New("ICY_UNIX_DIR not set")
++	}
++	if dir == "" || !filepath.IsAbs(dir) {
++		return "", fmt.Errorf(
++			"ICY_UNIX_DIR is empty or relative; refusing fallback")
++	}
++	info, err := os.Lstat(dir)
++	if err != nil || !info.IsDir() ||
++		info.Mode()&os.ModeSymlink != 0 {
++		return "", fmt.Errorf(
++			"ICY_UNIX_DIR %q is not a usable directory; refusing fallback", dir)
++	}
++	if info.Mode().Perm()&0077 != 0 {
++		return "", fmt.Errorf(
++			"ICY_UNIX_DIR is group/other accessible; refusing fallback")
++	}
++	if st, ok := info.Sys().(*syscall.Stat_t); ok &&
++		int(st.Uid) != os.Getuid() {
++		return "", fmt.Errorf(
++			"ICY_UNIX_DIR owned by another uid; refusing fallback")
++	}
++	return dir, nil
++}
++
++// icySocketFileInfo captures identity (dev+ino via
++// os.SameFile) of the socket file just bound; failure is
++// fail-closed for the caller.
++func icySocketFileInfo(path string) (os.FileInfo, error) {
++	info, err := os.Lstat(path)
++	if err != nil {
++		return nil, err
++	}
++	if info.Mode()&os.ModeSocket == 0 {
++		return nil, errors.New("bound unix path is not a socket file")
++	}
++	return info, nil
++}
++
++// icyRemoveOwnSocket unlinks path only when still the
++// captured socket file; with no captured identity (the
++// capture itself failed right after bind) removes a
++// socket file at path -- the one just bound, barring a
++// same-uid race inside the validated 0700 directory.
++func icyRemoveOwnSocket(path string, bound os.FileInfo) {
++	info, err := os.Lstat(path)
++	if err != nil || info.Mode()&os.ModeSocket == 0 {
++		return
++	}
++	if bound == nil || os.SameFile(bound, info) {
++		_ = os.Remove(path)
++	}
++}
++
++// icyUnixListener: Close closes first, then unlinks only
++// its own socket file (identity-checked), idempotent.
++// Replaces Go's by-name SetUnlinkOnClose.
++type icyUnixListener struct {
++	net.Listener
++	path      string
++	bound     os.FileInfo
++	closeOnce sync.Once
++	closeErr  error
++}
++
++func (l *icyUnixListener) Close() error {
++	l.closeOnce.Do(func() {
++		l.closeErr = l.Listener.Close()
++		icyRemoveOwnSocket(l.path, l.bound)
++	})
++	return l.closeErr
++}
++
++type udpRelayConn interface {
++	ReadFrom([]byte) (int, net.Addr, error)
++	WriteTo([]byte, net.Addr) (int, error)
++	Close() error
++}
++
++func icyUnixStreamListener(addr *net.TCPAddr) (net.Listener, error) {
++	dir, err := icyValidatedUnixDir()
++	if err != nil {
++		return nil, err
++	}
++	path := filepath.Join(dir,
++		fmt.Sprintf("tcp-%d.sock", addr.Port))
++	if len(path) > 107 {
++		return nil, fmt.Errorf(
++			"unix socket path too long: %s; refusing TCP fallback", path)
++	}
++	// No pre-remove: an existing file (live or stale) makes
++	// the bind fail EADDRINUSE instead of being stolen.
++	ln, err := net.Listen("unix", path)
++	if err != nil {
++		return nil, err
++	}
++	if unixListener, ok := ln.(*net.UnixListener); ok {
++		unixListener.SetUnlinkOnClose(false)
++	}
++	wrapped := &icyUnixListener{Listener: ln, path: path}
++	bound, err := icySocketFileInfo(path)
++	if err != nil {
++		_ = wrapped.Close()
++		return nil, fmt.Errorf("unix listener %s identity: %w", path, err)
++	}
++	wrapped.bound = bound
++	if err := os.Chmod(path, 0600); err != nil {
++		_ = wrapped.Close() // unlinks the socket we just created
++		return nil, fmt.Errorf("unix listener %s chmod: %w", path, err)
++	}
++	if info, err := icySocketFileInfo(path); err != nil ||
++		!os.SameFile(bound, info) {
++		_ = wrapped.Close()
++		return nil, fmt.Errorf(
++			"unix listener %s path replaced after bind", path)
++	}
++	return wrapped, nil
++}
++
++func icyUnixDatagramRelay() (udpRelayConn, int, error) {
++	dir, err := icyValidatedUnixDir()
++	if err != nil {
++		return nil, 0, err
++	}
++	for i := 0; i < 64; i++ {
++		// Relay synthetic ports 32768-44999, disjoint
++		// from the bind shim's peer/own namespaces.
++		n, err := rand.Int(rand.Reader, big.NewInt(12232))
++		if err != nil {
++			return nil, 0, err
++		}
++		port := 32768 + int(n.Int64())
++		path := filepath.Join(dir,
++			fmt.Sprintf("udp-%d.sock", port))
++		if len(path) > 107 {
++			return nil, 0, fmt.Errorf(
++				"unix socket path too long: %s; refusing UDP fallback", path)
++		}
++		// No pre-remove: an occupied name is skipped, never
++		// stolen; any other bind error is fail-closed.
++		conn, err := net.ListenUnixgram("unixgram",
++			&net.UnixAddr{Name: path, Net: "unixgram"})
++		if err != nil {
++			if errors.Is(err, syscall.EADDRINUSE) {
++				continue
++			}
++			return nil, 0, err
++		}
++		// Unlink-on-close via the wrapper below: Go's
++		// SetUnlinkOnClose exists only on
++		// *net.UnixListener, not on the datagram
++		// *net.UnixConn, whose Close leaves the socket
++		// file behind. The wrapper unlinks only its own
++		// file (inode-checked), so the chmod-failure
++		// cleanup needs no explicit os.Remove.
++		wrapped := &icyUnixDatagramConn{
++			UnixConn: conn, path: path}
++		bound, err := icySocketFileInfo(path)
++		if err != nil {
++			// Stat failure after bind: fail closed,
++			// remove the just-bound socket.
++			_ = wrapped.Close()
++			return nil, 0, fmt.Errorf(
++				"unix datagram relay %s identity: %w", path, err)
++		}
++		wrapped.bound = bound
++		if err := os.Chmod(path, 0600); err != nil {
++			_ = wrapped.Close() // unlinks our fresh socket
++			return nil, 0, fmt.Errorf(
++				"unix datagram relay %s chmod: %w", path, err)
++		}
++		if info, err := icySocketFileInfo(path); err != nil ||
++			!os.SameFile(bound, info) {
++			_ = wrapped.Close()
++			return nil, 0, fmt.Errorf(
++				"unix datagram relay %s path replaced after bind", path)
++		}
++		return wrapped, port, nil
++	}
++	return nil, 0, errors.New("cannot bind unix datagram relay")
++}
++
++// icyUnixDatagramConn wraps the relay UnixConn so Close
++// unlinks the socket file it created. (Go's
++// SetUnlinkOnClose exists only on *net.UnixListener, not
++// on the datagram *net.UnixConn, whose Close leaves the
++// file behind.) The unlink is inode-checked: a replaced
++// file at the same path is never deleted.
++type icyUnixDatagramConn struct {
++	*net.UnixConn
++	path      string
++	bound     os.FileInfo
++	closeOnce sync.Once
++	closeErr  error
++}
++
++// Close closes first, then unlinks only its own socket
++// file (identity-checked). Idempotent.
++func (c *icyUnixDatagramConn) Close() error {
++	c.closeOnce.Do(func() {
++		c.closeErr = c.UnixConn.Close()
++		icyRemoveOwnSocket(c.path, c.bound)
++	})
++	return c.closeErr
++}
+ 
+ var (
+ 	ErrUnsupportedCmd = errors.New("unsupported command")
+@@ -41,7 +286,7 @@ type Server struct {
+ 	UDPAssociateFunc func(addr net.Addr)
+ 	UDPErrorFunc     func(addr net.Addr, err error)
+ 
+-	tcpListener *net.TCPListener
++	tcpListener net.Listener
+ }
+ 
+ func NewServer(hyClient *cs.Client, transport *transport.ClientTransport, addr string,
+@@ -76,7 +321,7 @@ func NewServer(hyClient *cs.Client, transport *transport.ClientTransport, addr s
+ 	return s, nil
+ }
+ 
+-func (s *Server) negotiate(c *net.TCPConn) error {
++func (s *Server) negotiate(c net.Conn) error {
+ 	rq, err := socks5.NewNegotiationRequestFrom(c)
+ 	if err != nil {
+ 		return err
+@@ -121,13 +366,24 @@ func (s *Server) negotiate(c *net.TCPConn) error {
+ 
+ func (s *Server) ListenAndServe() error {
+ 	var err error
+-	s.tcpListener, err = net.ListenTCP("tcp", s.TCPAddr)
++	if icyUnixDirPresent() {
++		if !s.TCPAddr.IP.IsLoopback() {
++			// Explicit reject: with ICY_UNIX_DIR set there is
++			// no real-TCP fallback for any address.
++			return fmt.Errorf(
++				"non-loopback SOCKS address %s rejected with ICY_UNIX_DIR set; refusing TCP fallback",
++				s.TCPAddr.String())
++		}
++		s.tcpListener, err = icyUnixStreamListener(s.TCPAddr)
++	} else {
++		s.tcpListener, err = net.ListenTCP("tcp", s.TCPAddr)
++	}
+ 	if err != nil {
+ 		return err
+ 	}
+ 	defer s.tcpListener.Close()
+ 	for {
+-		c, err := s.tcpListener.AcceptTCP()
++		c, err := s.tcpListener.Accept()
+ 		if err != nil {
+ 			return err
+ 		}
+@@ -150,7 +406,7 @@ func (s *Server) ListenAndServe() error {
+ 	}
+ }
+ 
+-func (s *Server) handle(c *net.TCPConn, r *socks5.Request) error {
++func (s *Server) handle(c net.Conn, r *socks5.Request) error {
+ 	if r.Cmd == socks5.CmdConnect {
+ 		// TCP
+ 		return s.handleTCP(c, r)
+@@ -168,7 +424,7 @@ func (s *Server) handle(c *net.TCPConn, r *socks5.Request) error {
+ 	}
+ }
+ 
+-func (s *Server) handleTCP(c *net.TCPConn, r *socks5.Request) error {
++func (s *Server) handleTCP(c net.Conn, r *socks5.Request) error {
+ 	host, port, addr := parseRequestAddress(r)
+ 	action, arg := acl.ActionProxy, ""
+ 	var ipAddr *net.IPAddr
+@@ -247,19 +503,34 @@ func (s *Server) handleTCP(c *net.TCPConn, r *socks5.Request) error {
+ 	}
+ }
+ 
+-func (s *Server) handleUDP(c *net.TCPConn, r *socks5.Request) error {
++func (s *Server) handleUDP(c net.Conn, r *socks5.Request) error {
+ 	s.UDPAssociateFunc(c.RemoteAddr())
+ 	var closeErr error
+ 	defer func() {
+ 		s.UDPErrorFunc(c.RemoteAddr(), closeErr)
+ 	}()
+-	// Start local UDP server
+-	// Bind to the same address that the incoming TCP connection is sending to
+-	udpConn, err := net.ListenUDP("udp", &net.UDPAddr{
+-		IP:   c.LocalAddr().(*net.TCPAddr).IP,
+-		Zone: c.LocalAddr().(*net.TCPAddr).Zone,
+-		Port: 0, // Random port
+-	})
++	// Start local UDP server. With ICY_UNIX_DIR set the relay
++	// is a Unix datagram socket (udp-<port>.sock); otherwise
++	// bind to the same address the TCP connection came in on.
++	var udpConn udpRelayConn
++	var relayPort int
++	var err error
++	if icyUnixDirPresent() {
++		var unixConn udpRelayConn
++		unixConn, relayPort, err = icyUnixDatagramRelay()
++		udpConn = unixConn
++	} else {
++		var realUDP *net.UDPConn
++		realUDP, err = net.ListenUDP("udp", &net.UDPAddr{
++			IP:   c.LocalAddr().(*net.TCPAddr).IP,
++			Zone: c.LocalAddr().(*net.TCPAddr).Zone,
++			Port: 0, // Random port
++		})
++		if err == nil {
++			udpConn = realUDP
++			relayPort = realUDP.LocalAddr().(*net.UDPAddr).Port
++		}
++	}
+ 	if err != nil {
+ 		_ = sendReply(c, socks5.RepServerFailure)
+ 		closeErr = err
+@@ -285,24 +556,30 @@ func (s *Server) handleUDP(c *net.TCPConn, r *socks5.Request) error {
+ 		return err
+ 	}
+ 	defer hyUDP.Close()
+-	// Send UDP server addr to the client
+-	// Same IP as TCP but a different port
+-	tcpLocalAddr := c.LocalAddr().(*net.TCPAddr)
++	// Send UDP server addr to the client. On the Unix relay
++	// the reply is 127.0.0.1:<synthetic port> naming
++	// udp-<port>.sock; otherwise same IP as TCP, relay port.
+ 	var atyp byte
+ 	var addr, port []byte
+-	if ip4 := tcpLocalAddr.IP.To4(); ip4 != nil {
++	if icyUnixDirPresent() {
+ 		atyp = socks5.ATYPIPv4
+-		addr = ip4
+-	} else if ip6 := tcpLocalAddr.IP.To16(); ip6 != nil {
+-		atyp = socks5.ATYPIPv6
+-		addr = ip6
++		addr = []byte{127, 0, 0, 1}
+ 	} else {
+-		_ = sendReply(c, socks5.RepServerFailure)
+-		closeErr = errors.New("invalid local addr")
+-		return closeErr
++		tcpLocalAddr := c.LocalAddr().(*net.TCPAddr)
++		if ip4 := tcpLocalAddr.IP.To4(); ip4 != nil {
++			atyp = socks5.ATYPIPv4
++			addr = ip4
++		} else if ip6 := tcpLocalAddr.IP.To16(); ip6 != nil {
++			atyp = socks5.ATYPIPv6
++			addr = ip6
++		} else {
++			_ = sendReply(c, socks5.RepServerFailure)
++			closeErr = errors.New("invalid local addr")
++			return closeErr
++		}
+ 	}
+ 	port = make([]byte, 2)
+-	binary.BigEndian.PutUint16(port, uint16(udpConn.LocalAddr().(*net.UDPAddr).Port))
++	binary.BigEndian.PutUint16(port, uint16(relayPort))
+ 	_, _ = socks5.NewReply(socks5.RepSuccess, atyp, addr, port).WriteTo(c)
+ 	// Let UDP server do its job, we hold the TCP connection here
+ 	go s.udpServer(udpConn, localRelayConn, hyUDP)
+@@ -322,12 +599,12 @@ func (s *Server) handleUDP(c *net.TCPConn, r *socks5.Request) error {
+ 	return nil
+ }
+ 
+-func (s *Server) udpServer(clientConn, localRelayConn *net.UDPConn, hyUDP cs.HyUDPConn) {
+-	var clientAddr *net.UDPAddr
++func (s *Server) udpServer(clientConn udpRelayConn, localRelayConn *net.UDPConn, hyUDP cs.HyUDPConn) {
++	var clientAddr net.Addr
+ 	buf := make([]byte, udpBufferSize)
+ 	// Local to remote
+ 	for {
+-		n, cAddr, err := clientConn.ReadFromUDP(buf)
++		n, cAddr, err := clientConn.ReadFrom(buf)
+ 		if err != nil {
+ 			break
+ 		}
+@@ -354,7 +631,7 @@ func (s *Server) udpServer(clientConn, localRelayConn *net.UDPConn, hyUDP cs.HyU
+ 						addr = addr[1:] // Remove the leading length byte
+ 					}
+ 					d := socks5.NewDatagram(atyp, addr, port, bs)
+-					_, _ = clientConn.WriteToUDP(d.Bytes(), clientAddr)
++					_, _ = clientConn.WriteTo(d.Bytes(), clientAddr)
+ 				}
+ 			}()
+ 			if localRelayConn != nil {
+@@ -371,7 +648,7 @@ func (s *Server) udpServer(clientConn, localRelayConn *net.UDPConn, hyUDP cs.HyU
+ 								addr = addr[1:] // Remove the leading length byte
+ 							}
+ 							d := socks5.NewDatagram(atyp, addr, port, buf[:n])
+-							_, _ = clientConn.WriteToUDP(d.Bytes(), clientAddr)
++							_, _ = clientConn.WriteTo(d.Bytes(), clientAddr)
+ 						}
+ 						if err != nil {
+ 							break
+@@ -421,7 +698,7 @@ func (s *Server) udpServer(clientConn, localRelayConn *net.UDPConn, hyUDP cs.HyU
+ 	}
+ }
+ 
+-func sendReply(conn *net.TCPConn, rep byte) error {
++func sendReply(conn net.Conn, rep byte) error {
+ 	p := socks5.NewReply(rep, socks5.ATYPIPv4, []byte{0x00, 0x00, 0x00, 0x00}, []byte{0x00, 0x00})
+ 	_, err := p.WriteTo(conn)
+ 	return err

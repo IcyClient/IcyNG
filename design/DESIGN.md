@@ -1,3 +1,5 @@
+> **vc32700:** sing-box و TUIC/Naive/AnyTLS/ShadowTLS، Psiphon مستقل، ورود Clash YAML و FLAG_SECURE حذف شدند؛ مرجع فعلی docs/CHUNK-VC32700-REMOVALS.md و FEATURE-MATRIX.md است. متن زیر تاریخی است.
+>
 > **منسوخ / SUPERSEDED (2026-12-28):** دامنه فعلی فقط PattNG/PattN + افزوده‌های صریح مالک است؛ Tor کاملاً حذف شده و SNI spoofing روت در دامنه نیست. این سند تاریخی است.
 
 # طراحی رابط کاربری IcyNG ـ بهترین UI ممکن

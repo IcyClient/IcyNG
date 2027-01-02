@@ -88,11 +88,10 @@ print(preview_path, out.size)
 VARIANTS = {
     # id: (bg_inner, bg_outer, ring, arc, node, text, route)
     "blue":   ((16,32,66),(5,7,13),(47,107,255),(0,194,168),(245,165,36),(242,246,255),(0,194,168)),
-    "light":  ((255,255,255),(226,234,248),(29,78,216),(14,116,144),(217,119,6),(10,20,45),(14,116,144)),
     "teal":   ((7,42,37),(3,16,14),(45,212,191),(56,189,248),(245,165,36),(236,253,249),(56,189,248)),
     "violet": ((42,22,84),(13,7,24),(167,139,250),(34,211,238),(245,165,36),(245,240,255),(34,211,238)),
-    "amber":  ((52,40,18),(18,16,11),(245,158,11),(45,212,191),(245,158,11),(255,248,236),(45,212,191)),
-    "mono":   ((38,38,42),(0,0,0),(255,255,255),(160,160,168),(255,255,255),(255,255,255),(160,160,168)),
+    "amoled": ((0,0,0),(0,0,0),(37,99,235),(0,194,168),(245,165,36),(242,246,255),(0,194,168)),
+    "rose":   ((66,16,32),(19,5,10),(225,29,72),(251,113,133),(245,165,36),(255,241,242),(251,113,133)),
 }
 
 def gradient_bg_c(size, inner, outer):
@@ -135,20 +134,20 @@ def full_c(size, colors, round_mask=False):
 
 for vid, colors in VARIANTS.items():
     save(gradient_bg_c(432, colors[0], colors[1]).convert("RGBA"),
-         "mipmap-xxxhdpi", f"ic_{vid}_background.png")
-    save(foreground_c(432, colors), "mipmap-xxxhdpi", f"ic_{vid}_foreground.png")
+         "mipmap-xxxhdpi", f"ic_launcher_{vid}_background.png")
+    save(foreground_c(432, colors), "mipmap-xxxhdpi", f"ic_launcher_{vid}_foreground.png")
     for folder, px in [("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),
                        ("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)]:
-        save(full_c(px, colors), folder, f"ic_{vid}.png")
-        save(full_c(px, colors, round_mask=True), folder, f"ic_{vid}_round.png")
+        save(full_c(px, colors), folder, f"ic_launcher_{vid}.png")
+        save(full_c(px, colors, round_mask=True), folder, f"ic_launcher_{vid}_round.png")
     for suffix in ("", "_round"):
         xml = ('<?xml version="1.0" encoding="utf-8"?>\n'
                '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
-               f'    <background android:drawable="@mipmap/ic_{vid}_background" />\n'
-               f'    <foreground android:drawable="@mipmap/ic_{vid}_foreground" />\n'
+               f'    <background android:drawable="@mipmap/ic_launcher_{vid}_background" />\n'
+               f'    <foreground android:drawable="@mipmap/ic_launcher_{vid}_foreground" />\n'
                '    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />\n'
                '</adaptive-icon>\n')
-        path = os.path.join(ROOT, "mipmap-anydpi-v26", f"ic_{vid}{suffix}.xml")
+        path = os.path.join(ROOT, "mipmap-anydpi-v26", f"ic_launcher_{vid}{suffix}.xml")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         open(path, "w").write(xml); print(path)
 

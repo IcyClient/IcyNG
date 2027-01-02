@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Approved IcyNG icon (icyng-icon-approved) with #F59E0B state halo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
+ <path android:fillColor="#F59E0B" android:pathData="M48,3a45,45 0,1 0,0.1 0z"/>
+ <path android:fillColor="#14263F" android:pathData="M48,8a40,40 0,1 0,0.1 0z"/>
+ <path android:strokeColor="#3B82F6" android:strokeWidth="5" android:fillColor="#00000000" android:pathData="M16,48 A32,32 0,0 1,80 48"/>
+ <path android:strokeColor="#14B8A6" android:strokeWidth="5" android:fillColor="#00000000" android:pathData="M80,48 A32,32 0,0 1,16 48"/>
+ <path android:fillColor="#2456C8" android:pathData="M48,21a27,27 0,1 0,0.1 0z"/>
+ <path android:fillColor="#F59E0B" android:pathData="M48,11a5.5,5.5 0,1 0,0.1 0z"/>
+ <path android:strokeColor="#FFFFFF" android:strokeWidth="6" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M36,43 A16,16 0,1 0,60 43"/>
+ <path android:strokeColor="#FFFFFF" android:strokeWidth="6" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M48,31v21"/>
+ <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M42,30 L48,36 L54,30"/>
+</vector>

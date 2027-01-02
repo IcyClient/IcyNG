@@ -1,4 +1,19 @@
-pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+    buildscript {
+        repositories { google(); mavenCentral() }
+        dependencies {
+            // AGP 9.5.3 embeds R8 9.5.29. Pin the same R8 explicitly
+            // so the Gradle lane cannot silently drift from the manual
+            // lane. Official Google Maven artifact r8-9.5.29.jar:
+            // 21,182,979 bytes, SHA-256
+            // f8c762ff84640b10083b934a47278758a7665977e618fab0c927fff00521dea3.
+            // Dependency verification metadata must carry this hash
+            // when generated; the version alone is not a hash gate.
+            classpath 'com.android.tools:r8:9.5.29'
+        }
+    }
+}
 dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
 rootProject.name = "IcyNG"
 include ':app'
